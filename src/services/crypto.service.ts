@@ -276,9 +276,16 @@ export class CryptoService implements CryptoServiceAbstraction {
         continue
       }
 
-      const decValue = await this.decryptWithPrivateKey(encOrgKeys[orgId])
-      orgKeys.set(orgId, new SymmetricCryptoKey(decValue))
-      setKey = true
+      // One undecryptable org key must not cost the user every other org key
+      try {
+        const decValue = await this.decryptWithPrivateKey(encOrgKeys[orgId])
+        orgKeys.set(orgId, new SymmetricCryptoKey(decValue))
+        setKey = true
+      } catch (e) {
+        this.logService.error(
+          `Failed to decrypt org key for organization ${orgId}: ${(e as Error)?.message ?? e}`
+        )
+      }
     }
 
     if (setKey) {
@@ -450,10 +457,7 @@ export class CryptoService implements CryptoServiceAbstraction {
 
   /** @deprecated RSA only. Use `makeAsymmetricKeyPair(type, key)`. */
   async makeKeyPair(key?: SymmetricCryptoKey): Promise<[string, EncString]> {
-    const [publicKey, privateEnc] = await this.makeAsymmetricKeyPair(
-      AsymmetricKeyType.Rsa2048,
-      key
-    )
+    const [publicKey, privateEnc] = await this.makeAsymmetricKeyPair(AsymmetricKeyType.Rsa2048, key)
     return [publicKey.keyB64, privateEnc]
   }
 
@@ -631,7 +635,7 @@ export class CryptoService implements CryptoServiceAbstraction {
       case EncryptionType.Rsa2048_OaepSha256_B64:
       case EncryptionType.Rsa2048_OaepSha1_B64:
       case EncryptionType.Rsa2048_OaepSha256_HmacSha256_B64: // HmacSha256 types are deprecated
-      case EncryptionType.Rsa2048_OaepSha1_HmacSha256_B64:
+      case EncryptionType.Rsa2048_OaepSha1_HmacSha256_B64: // decprecated
         break
       default:
         throw new Error('encType unavailable.')
@@ -1076,38 +1080,5 @@ export class CryptoService implements CryptoServiceAbstraction {
       throw new Error('Invalid key size.')
     }
     return [new SymmetricCryptoKey(encKey), encKeyEnc]
-  }
-
-  async decryptData(otp: any, qr: any) {
-    const kdf = KdfType.PBKDF2_SHA256
-    const kdfIterations = 600000
-    const keyStr = `${otp}${otp}${otp}`.slice(0, 16)
-    const keyBuff = Utils.fromUtf8ToArray(keyStr).buffer
-
-    // parse qr
-    const iv = Utils.fromB64ToArray(qr.split('.')[0]).buffer
-    const encryptB64 = Utils.fromB64ToArray(qr.split('.')[1]).buffer
-
-    const dataBuffer = await this.cryptoFunctionService.aesDecrypt(
-      encryptB64 as ArrayBuffer,
-      iv as ArrayBuffer,
-      keyBuff as ArrayBuffer
-    )
-    const data = Utils.fromBufferToUtf8(dataBuffer)
-
-    const [keyHash, keyB64, encType] = data.split('.')
-
-    const key = new SymmetricCryptoKey(
-      Utils.fromB64ToArray(keyB64).buffer as ArrayBuffer,
-      parseInt(encType)
-    )
-    // Online session login
-
-    return {
-      key,
-      keyHash,
-      kdf,
-      kdfIterations
-    }
   }
 }
