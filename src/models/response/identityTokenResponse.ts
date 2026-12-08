@@ -15,6 +15,9 @@ export class IdentityTokenResponse extends BaseResponse {
   twoFactorToken: string
   kdf: KdfType
   kdfIterations: number
+  kdfVersion: number
+  kdfMemory: number
+  kdfParallelism: number
 
   constructor(response: any) {
     super(response)
@@ -29,6 +32,13 @@ export class IdentityTokenResponse extends BaseResponse {
     this.key = this.getResponseProperty('Key')
     this.twoFactorToken = this.getResponseProperty('TwoFactorToken')
     this.kdf = this.getResponseProperty('Kdf')
-    this.kdfIterations = this.getResponseProperty('KdfIterations')
+    // Locker's own APIs return snake_case KDF fields; accept both spellings.
+    this.kdfIterations =
+      this.getResponseProperty('KdfIterations') ?? this.getResponseProperty('kdf_iterations')
+    this.kdfVersion =
+      this.getResponseProperty('KdfVersion') ?? this.getResponseProperty('kdf_version')
+    this.kdfMemory = this.getResponseProperty('KdfMemory') ?? this.getResponseProperty('kdf_memory')
+    this.kdfParallelism =
+      this.getResponseProperty('KdfParallelism') ?? this.getResponseProperty('kdf_parallelism')
   }
 }

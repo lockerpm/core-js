@@ -353,18 +353,29 @@ export class AuthService implements AuthServiceAbstraction {
     email = email.trim().toLowerCase()
     let kdf: KdfType = null
     let kdfIterations: number = null
+    let kdfMemory: number = null
+    let kdfParallelism: number = null
     try {
       const preloginResponse = await this.apiService.postPrelogin(new PreloginRequest(email))
       if (preloginResponse != null) {
         kdf = preloginResponse.kdf
         kdfIterations = preloginResponse.kdfIterations
+        kdfMemory = preloginResponse.kdfMemory
+        kdfParallelism = preloginResponse.kdfParallelism
       }
     } catch (e) {
       if (e == null || e.statusCode !== 404) {
         throw e
       }
     }
-    return this.cryptoService.makeKey(masterPassword, email, kdf, kdfIterations)
+    return this.cryptoService.makeKey(
+      masterPassword,
+      email,
+      kdf,
+      kdfIterations,
+      kdfMemory ?? undefined,
+      kdfParallelism ?? undefined
+    )
   }
 
   authingWithApiKey(): boolean {
@@ -482,7 +493,10 @@ export class AuthService implements AuthServiceAbstraction {
       this.tokenService.getUserId(),
       this.tokenService.getEmail(),
       tokenResponse.kdf,
-      tokenResponse.kdfIterations
+      tokenResponse.kdfVersion ?? 0,
+      tokenResponse.kdfIterations,
+      tokenResponse.kdfMemory,
+      tokenResponse.kdfParallelism
     )
     if (this.setCryptoKeys) {
       if (key != null) {
