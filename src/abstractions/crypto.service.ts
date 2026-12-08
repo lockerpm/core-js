@@ -1,23 +1,28 @@
+import { AsymmetricPublicKey } from '../models/domain/asymmetricPublicKey'
 import { EncArrayBuffer } from '../models/domain/encArrayBuffer'
 import { EncString } from '../models/domain/encString'
 import { SymmetricCryptoKey } from '../models/domain/symmetricCryptoKey'
 
 import { ProfileOrganizationResponse } from '../models/response/profileOrganizationResponse'
 
+import { AsymmetricKeyType } from '../enums/asymmetricKeyType'
 import { KdfType } from '../enums/kdfType'
 
 export abstract class CryptoService {
   abstract setKey: (key: SymmetricCryptoKey) => Promise<void>
   abstract setKeyHash: (keyHash: string) => Promise<void>
   abstract setEncKey: (encKey: string) => Promise<void>
-  abstract setEncPrivateKey: (encPrivateKey: string) => Promise<void>
+  abstract setEncPrivateKey: (encPrivateKey: string, type?: AsymmetricKeyType) => Promise<void>
   abstract setOrgKeys: (orgs: ProfileOrganizationResponse[]) => Promise<void>
   abstract getKey: () => Promise<SymmetricCryptoKey | null>
   abstract getKeyHash: () => Promise<string | null>
   abstract getEncKey: (key?: SymmetricCryptoKey) => Promise<SymmetricCryptoKey | null>
-  abstract getPublicKey: () => Promise<ArrayBuffer | null>
-  abstract getPrivateKey: () => Promise<ArrayBuffer | null>
-  abstract getFingerprint: (userId: string, publicKey?: ArrayBuffer) => Promise<string[]>
+  abstract getPublicKey: (type?: AsymmetricKeyType) => Promise<ArrayBuffer | null>
+  abstract getPrivateKey: (type?: AsymmetricKeyType) => Promise<ArrayBuffer | null>
+  abstract getFingerprint: (
+    userId: string,
+    publicKey?: ArrayBuffer | AsymmetricPublicKey
+  ) => Promise<string[]>
   abstract getOrgKeys: () => Promise<Map<string, SymmetricCryptoKey> | null>
   abstract getOrgKey: (orgId: string) => Promise<SymmetricCryptoKey | null>
   abstract hasKey: () => Promise<boolean>
@@ -48,7 +53,12 @@ export abstract class CryptoService {
     protectedKeyCs?: EncString
   ) => Promise<SymmetricCryptoKey>
   abstract makeShareKey: () => Promise<[EncString, SymmetricCryptoKey]>
+  /** @deprecated RSA only. Use `makeAsymmetricKeyPair(type, key)`. */
   abstract makeKeyPair: (key?: SymmetricCryptoKey) => Promise<[string, EncString]>
+  abstract makeAsymmetricKeyPair: (
+    type: AsymmetricKeyType,
+    key?: SymmetricCryptoKey
+  ) => Promise<[AsymmetricPublicKey, EncString]>
   abstract makePinKey: (
     pin: string,
     salt: string,
@@ -74,6 +84,11 @@ export abstract class CryptoService {
   ) => Promise<EncArrayBuffer>
   abstract rsaEncrypt: (data: ArrayBuffer, publicKey?: ArrayBuffer) => Promise<EncString>
   abstract rsaDecrypt: (encValue: string) => Promise<ArrayBuffer>
+  abstract encryptToPublicKey: (
+    data: ArrayBuffer,
+    publicKey: AsymmetricPublicKey
+  ) => Promise<EncString>
+  abstract decryptWithPrivateKey: (encValue: string | EncString) => Promise<ArrayBuffer>
   abstract decryptToBytes: (
     encString: EncString,
     key?: SymmetricCryptoKey

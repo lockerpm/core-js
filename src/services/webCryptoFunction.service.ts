@@ -4,6 +4,7 @@ import { argon2idAsync } from '@noble/hashes/argon2.js'
 import { CryptoFunctionService } from '../abstractions/cryptoFunction.service'
 import { PlatformUtilsService } from '../abstractions/platformUtils.service'
 
+import { KemAlgorithm, KemUtils } from '../misc/kem'
 import { Utils } from '../misc/utils'
 
 import { DecryptParameters } from '../models/domain/decryptParameters'
@@ -377,6 +378,31 @@ export class WebCryptoFunctionService implements CryptoFunctionService {
     const publicKey = await this.subtle!.exportKey('spki', keyPair.publicKey)
     const privateKey = await this.subtle!.exportKey('pkcs8', keyPair.privateKey)
     return [publicKey, privateKey]
+  }
+
+  async kemGenerateKeyPair(algorithm: KemAlgorithm): Promise<[ArrayBuffer, ArrayBuffer]> {
+    const seed = await this.randomBytes(KemUtils.keyGenRandomnessLength(algorithm))
+    return KemUtils.generateKeyPair(algorithm, seed)
+  }
+
+  async kemExtractPublicKey(privateKey: ArrayBuffer, algorithm: KemAlgorithm): Promise<ArrayBuffer> {
+    return KemUtils.extractPublicKey(algorithm, privateKey)
+  }
+
+  async kemEncapsulate(
+    publicKey: ArrayBuffer,
+    algorithm: KemAlgorithm
+  ): Promise<[ArrayBuffer, ArrayBuffer]> {
+    const randomness = await this.randomBytes(KemUtils.encapsulationRandomnessLength(algorithm))
+    return KemUtils.encapsulate(algorithm, publicKey, randomness)
+  }
+
+  async kemDecapsulate(
+    encapsulatedKey: ArrayBuffer,
+    privateKey: ArrayBuffer,
+    algorithm: KemAlgorithm
+  ): Promise<ArrayBuffer> {
+    return KemUtils.decapsulate(algorithm, encapsulatedKey, privateKey)
   }
 
   randomBytes(length: number): Promise<ArrayBuffer> {

@@ -45,6 +45,7 @@ Typical flow: `Response → Data (stored) → Domain (in-memory) → View (decry
 - **Vault timeout / lock**: `VaultTimeoutService` clears in-memory keys; `StateService` and `StorageService` are the two persistence layers (in-memory state vs durable storage).
 - **FIDO2 / WebAuthn**: `Fido2AuthenticatorService` plus utilities under `src/misc/fido2/` (CBOR, ECDSA, credential-id encoding) implement the authenticator side. `models/domain/fido2Credential.ts` and the matching `data`/`api`/`view`/`export` types follow the standard model-layer pattern above.
 - **Sends**: Locker's "Send" feature has its own service (`SendService`), domain types, and request/response shapes — kept structurally parallel to ciphers.
+- **Post-quantum migration (in progress)**: RSA key sharing is being replaced by composite ML-KEM-768 + ECDH P-384 (FIPS-approved; X-Wing was rejected). Read [docs/post-quantum/README.md](docs/post-quantum/README.md) for the plan and phase status, and [docs/post-quantum/format.md](docs/post-quantum/format.md) for the wire format, before touching public-key code (`rsaEncrypt`, `encryptToPublicKey`, key pairs, org keys).
 
 ### Importers
 
