@@ -1,6 +1,5 @@
 import { CipherService, LogService } from '../abstractions'
 import {
-  Fido2AlgorithmIdentifier,
   Fido2AuthenticatorExtensionOutputs,
   Fido2AuthenticatorError,
   Fido2AuthenticatorErrorCode,
@@ -12,14 +11,10 @@ import {
   PublicKeyCredentialDescriptor
 } from '../abstractions/fido2Authenticator.service'
 import { CipherType } from '../enums'
+import { Fido2Algorithm, Fido2GeneratedKey, selectAlgorithm } from '../misc/fido2/algorithms'
 import { checkForAbort, Utils } from '../misc/fido2/common'
 import { compareCredentialIds, parseCredentialId } from '../misc/fido2/credential-id-utils'
-import {
-  createKeyPair,
-  generateAuthData,
-  generateSignature,
-  getPrivateKeyFromFido2Credential
-} from '../misc/fido2/crypto'
+import { generateAuthData, generateSignature } from '../misc/fido2/crypto'
 import { Fido2Utils } from '../misc/fido2/fido2-utils'
 import { guidToStandardFormat } from '../misc/fido2/guid-utils'
 import { evaluatePrf, generatePrfKey } from '../misc/fido2/prf'
@@ -37,8 +32,9 @@ export class Fido2AuthenticatorService implements Fido2AuthenticatorServiceAbstr
     response: Fido2AuthenticatorMakeCredentialResult
     fido2Credential: Fido2CredentialView
   }> {
-    // All algorithms must be compatible with ES256, which is the only algorithm supported by the FIDO2 spec.
-    if (params.credTypesAndPubKeyAlgs.every(p => p.alg !== Fido2AlgorithmIdentifier.ES256)) {
+    // Use the relying party's most preferred algorithm that we support (see misc/fido2/algorithms.ts)
+    const algorithm = selectAlgorithm(params.credTypesAndPubKeyAlgs)
+    if (!algorithm) {
       const requestedAlgorithms = params.credTypesAndPubKeyAlgs.map(p => p.alg).join(', ')
       this.logService.warning(
         `[Fido2Authenticator] No compatible algorithms found, RP requested: ${requestedAlgorithms}`
@@ -87,18 +83,16 @@ export class Fido2AuthenticatorService implements Fido2AuthenticatorServiceAbstr
     }
 
     let fido2Credential: Fido2CredentialView
-    let keyPair: CryptoKeyPair
+    let generatedKey: Fido2GeneratedKey
     let userVerified = false
     let credentialId: string
-    let pubKeyDer: ArrayBuffer
     let extensionOutputs: Fido2AuthenticatorExtensionOutputs | undefined
 
     checkForAbort(abortController)
 
     // Create new fido credential
     try {
-      keyPair = await createKeyPair()
-      pubKeyDer = await crypto.subtle.exportKey('spki', keyPair.publicKey)
+      generatedKey = await algorithm.generateKey()
 
       // TODO: check for user confirmation if needed
       userVerified = true
@@ -109,7 +103,7 @@ export class Fido2AuthenticatorService implements Fido2AuthenticatorServiceAbstr
         throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.NotAllowed)
       }
 
-      fido2Credential = await createKeyView(params, keyPair.privateKey)
+      fido2Credential = createKeyView(params, algorithm, generatedKey.keyValue)
       credentialId = fido2Credential.credentialId
 
       if (params.extensions?.prf != null) {
@@ -141,7 +135,7 @@ export class Fido2AuthenticatorService implements Fido2AuthenticatorServiceAbstr
       counter: fido2Credential.counter!,
       userPresence: true,
       userVerification: userVerified,
-      keyPair
+      coseKey: generatedKey.coseKey
     })
     const attestationObject = new Uint8Array(
       CBOR.encode({
@@ -155,8 +149,8 @@ export class Fido2AuthenticatorService implements Fido2AuthenticatorServiceAbstr
       credentialId: parseCredentialId(credentialId)!,
       attestationObject,
       authData,
-      publicKey: pubKeyDer,
-      publicKeyAlgorithm: -7
+      publicKey: generatedKey.spki,
+      publicKeyAlgorithm: algorithm.coseAlg
     }
     if (extensionOutputs != null) {
       response.extensions = extensionOutputs
@@ -258,7 +252,7 @@ export class Fido2AuthenticatorService implements Fido2AuthenticatorServiceAbstr
       const signature = await generateSignature({
         authData: authenticatorData,
         clientDataHash: params.hash,
-        privateKey: await getPrivateKeyFromFido2Credential(selectedFido2Credential)
+        credential: selectedFido2Credential
       })
 
       const extensionOutputs = await getAssertionPrfOutputs(
@@ -404,21 +398,17 @@ export class Fido2AuthenticatorService implements Fido2AuthenticatorServiceAbstr
 
 // ---------------------- SUPPORTING FUNCTIONS -------------------------
 
-async function createKeyView(
+function createKeyView(
   params: Fido2AuthenticatorMakeCredentialsParams,
-  keyValue: CryptoKey
-): Promise<Fido2CredentialView> {
-  if (keyValue.algorithm.name !== 'ECDSA' && (keyValue.algorithm as any).namedCurve !== 'P-256') {
-    throw new Fido2AuthenticatorError(Fido2AuthenticatorErrorCode.Unknown)
-  }
-
-  const pkcs8Key = await crypto.subtle.exportKey('pkcs8', keyValue)
+  algorithm: Fido2Algorithm,
+  keyValue: string
+): Fido2CredentialView {
   const fido2Credential = new Fido2CredentialView()
   fido2Credential.credentialId = Utils.newGuid()
   fido2Credential.keyType = 'public-key'
-  fido2Credential.keyAlgorithm = 'ECDSA'
-  fido2Credential.keyCurve = 'P-256'
-  fido2Credential.keyValue = Fido2Utils.bufferToString(pkcs8Key)
+  fido2Credential.keyAlgorithm = algorithm.keyAlgorithm
+  fido2Credential.keyCurve = algorithm.keyCurve
+  fido2Credential.keyValue = keyValue
   if (params.extensions?.prf != null) {
     fido2Credential.prfKey = Fido2Utils.bufferToString(generatePrfKey())
   }

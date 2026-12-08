@@ -27,7 +27,7 @@ export abstract class CryptoService {
   abstract getOrgKey: (orgId: string) => Promise<SymmetricCryptoKey | null>
   abstract hasKey: () => Promise<boolean>
   abstract hasEncKey: () => Promise<boolean>
-  abstract clearKey: () => Promise<void>
+  abstract clearKey: (memoryOnly?: boolean) => Promise<void>
   abstract clearKeyHash: () => Promise<void>
   abstract clearEncKey: (memoryOnly?: boolean) => Promise<void>
   abstract clearKeyPair: (memoryOnly?: boolean) => Promise<void>

@@ -317,8 +317,11 @@ export class CryptoService implements CryptoServiceAbstraction {
     return encKey != null
   }
 
-  clearKey(): Promise<any> {
+  clearKey(memoryOnly?: boolean): Promise<any> {
     this.key = this.legacyEtmKey = null
+    if (memoryOnly) {
+      return Promise.resolve()
+    }
     return this.secureStorageService.remove(Keys.key)
   }
 

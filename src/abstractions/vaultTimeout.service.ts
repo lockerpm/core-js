@@ -5,7 +5,7 @@ export abstract class VaultTimeoutService {
   pinProtectedKey: EncString
   isLocked: () => Promise<boolean>
   checkVaultTimeout: () => Promise<void>
-  lock: (allowSoftLock?: boolean) => Promise<void>
+  lock: (keepBiometricKey?: boolean) => Promise<void>
   logOut: () => Promise<void>
   setVaultTimeoutOptions: (vaultTimeout: number, vaultTimeoutAction: string) => Promise<void>
   isPinLockSet: () => Promise<[boolean, boolean]>
