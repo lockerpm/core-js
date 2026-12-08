@@ -28,6 +28,17 @@ More about why pick these algorithms and Bitwarden references are in [decisions.
 | 5   | Rotate org and share keys. This is the only fix for ciphertexts that were already stolen.                                                                       | Optional                               |
 | 6   | Stop creating RSA ciphertexts, then stop decrypting them, then delete the RSA key pairs                                                                         |                                        |
 
+## Testing on prod
+
+There is no feature flag yet, so phase 2 is tested on prod with `kdf_version == 2` as the gate. Every account is at version 1 today. The backend sets chosen internal accounts to 2, and real KDF versions continue from 3. Why this gate was chosen is in [decisions.md](decisions.md).
+
+- **The gate only decides whether a client creates the key pair on unlock.** Storing, decrypting, re-encrypting on key change and (in phase 3) using a PQ key must work for every account that has one, gated or not.
+- **Exact match, not `>= 2`.** A later real KDF version must not turn the test on.
+- **No turning it off.** A key on the server stays there: `POST /users/me/pq_keys` never overwrites, and phase 3 wraps to any recipient with a PQ key. Use internal accounts only, and treat them as committed to PQ.
+- **Membership can end.** The backend rewrites `kdf_version` itself, so a tester can drop back to another version. Their key stays and keeps working; only creation stops.
+- **The value is read at login.** core-js stores `kdfVersion` only from the login response, so a tester must log in again after the change. A device that still has an old value may try to create a key once more; the server then returns 409.
+- **On 409, use the server's key.** Two devices can create a key at the same time. The one that gets 409 must discard its own pair and take the server's key on the next sync, or it holds a private key that does not match the public key on the server.
+
 ## Work outside core-js
 
 - **web-cloud / `src/web-sh`** (desktop and the extension use it through submodules). These call RSA directly and must move to the generic API in phase 3:

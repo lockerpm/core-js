@@ -84,4 +84,9 @@ Senders will need the recipient's PQ public key in phase 3. Wherever a response 
 
 - Every field is optional. Old web, desktop, extension and mobile clients ignore the new fields and keep working with RSA.
 - Clients start generating and uploading PQ keys only after this ships. Tell the frontend team when it is deployed.
+- **Prod test gate: `kdf_version == 2`.** Until there is a feature flag, clients create a PQ key pair only for accounts with `kdf_version` exactly 2. Every account is at 1 today.
+  - `kdf_version` 2 is reserved for this test. The next real KDF version is **3**.
+  - To add a tester, set their `kdf_version` to 2. Accept 2 wherever `kdf_version` is validated. Pick internal accounts only: once a key is uploaded it stays.
+  - Clients read `kdf_version` at login, so the tester must log in again after the change.
+- **Open:** what happens to `pq_encrypted_private_key` on a master password change or key rotation sent by a client that doesn't know about PQ keys (mobile, older web builds). If the account's symmetric key changes and the PQ private key isn't re-encrypted, it can't be decrypted anymore, and the 409 on `POST /users/me/pq_keys` blocks a new upload.
 - Once every supported client sends `pq_keys`, we can make it required on register, reset password and add members.

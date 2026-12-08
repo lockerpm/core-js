@@ -6,6 +6,7 @@
 | Wrap cipher  | HKDF-SHA256 → existing AES-256-CBC + HMAC-SHA256                                                                                                  | No new symmetric primitive on any platform. All FIPS-approved.                                                                                         |
 | JS libraries | `@noble/post-quantum` (ML-KEM), `@noble/curves` (P-384), `@noble/hashes` (SHA3), pure JS for both Node and Web                                    | WebCrypto has no reliable ML-KEM support yet                                                                                                           |
 | Rollout      | RSA and ML-KEM side by side, RSA removed at the end                                                                                               | No flag day across clients                                                                                                                             |
+| Prod test gate | `kdf_version == 2` gates key pair creation only; 2 is reserved, real KDF versions continue from 3. Decided 2026-12-08.                          | No feature flag yet. Every account is at 1, and the backend can set 2 per account. Every client check on `kdf_version` (`>= 1` / `< 1`) treats 2 like 1, so nothing else changes for testers. Rules in [README.md](README.md#testing-on-prod). |
 
 **Rejected:** X-Wing (X25519 + ML-KEM-768). It was the first choice, then dropped on 2026-12-08 because it is not FIPS-approved. It never shipped.
 
