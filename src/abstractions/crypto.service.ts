@@ -59,6 +59,10 @@ export abstract class CryptoService {
     type: AsymmetricKeyType,
     key?: SymmetricCryptoKey
   ) => Promise<[AsymmetricPublicKey, EncString]>
+  abstract ensureKeyPair: (
+    type: AsymmetricKeyType,
+    upload: (publicKey: AsymmetricPublicKey, encPrivateKey: EncString) => Promise<void>
+  ) => Promise<boolean>
   abstract makePinKey: (
     pin: string,
     salt: string,

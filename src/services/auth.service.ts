@@ -1,3 +1,4 @@
+import { AsymmetricKeyType } from '../enums/asymmetricKeyType'
 import { KdfType } from '../enums/kdfType'
 import { TwoFactorProviderType } from '../enums/twoFactorProviderType'
 
@@ -510,6 +511,10 @@ export class AuthService implements AuthServiceAbstraction {
         }
 
         await this.cryptoService.setEncPrivateKey(tokenResponse.privateKey)
+        await this.cryptoService.setEncPrivateKey(
+          tokenResponse.pqPrivateKey,
+          AsymmetricKeyType.MlKem768P384
+        )
       }
     }
 

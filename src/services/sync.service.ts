@@ -31,6 +31,8 @@ import { PolicyResponse } from '../../src/models/response/policyResponse'
 import { ProfileResponse } from '../../src/models/response/profileResponse'
 import { SendResponse } from '../models/response/sendResponse'
 
+import { AsymmetricKeyType } from '../enums/asymmetricKeyType'
+
 const Keys = {
   lastSyncPrefix: 'lastSync_',
 }
@@ -315,6 +317,10 @@ export class SyncService implements SyncServiceAbstraction {
 
     await this.cryptoService.setEncKey(response.key)
     await this.cryptoService.setEncPrivateKey(response.privateKey)
+    await this.cryptoService.setEncPrivateKey(
+      response.pqPrivateKey,
+      AsymmetricKeyType.MlKem768P384
+    )
     await this.cryptoService.setOrgKeys(response.organizations)
     await this.userService.setSecurityStamp(response.securityStamp)
     await this.userService.setEmailVerified(response.emailVerified)

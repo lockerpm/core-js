@@ -10,6 +10,7 @@ export class IdentityTokenResponse extends BaseResponse {
 
   resetMasterPassword: boolean
   privateKey: string
+  pqPrivateKey: string
   key: string
   twoFactorToken: string
   kdf: KdfType
@@ -24,6 +25,7 @@ export class IdentityTokenResponse extends BaseResponse {
 
     this.resetMasterPassword = this.getResponseProperty('ResetMasterPassword')
     this.privateKey = this.getResponseProperty('PrivateKey')
+    this.pqPrivateKey = this.getResponseProperty('PqPrivateKey')
     this.key = this.getResponseProperty('Key')
     this.twoFactorToken = this.getResponseProperty('TwoFactorToken')
     this.kdf = this.getResponseProperty('Kdf')

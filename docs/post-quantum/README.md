@@ -46,15 +46,15 @@ The server stores all of these ciphertexts. Anyone who copies them now could dec
 
 ## Phases
 
-| #   | Phase                                                                                                                                                           | Status   |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| 0   | Decide algorithm and format                                                                                                                                     | Done     |
-| 1   | KEM primitives and an algorithm-neutral API in core-js                                                                                                          | Done     |
-| 2   | Second key pair per user: server stores the PQ public key and encrypted private key. New users get one at signup, existing users on next unlock.                | Next     |
-| 3   | Senders use the recipient's PQ key when they have one, otherwise RSA. Block downgrade: once a user is seen with a PQ key, never fall back to RSA for them.      |          |
-| 4   | Whoever holds a key re-wraps the stored RSA ciphertexts to the PQ key (org keys, emergency access, reset keys, share keys). Server then deletes the RSA copies. |          |
-| 5   | Rotate org and share keys. This is the only fix for ciphertexts that were already stolen.                                                                       | Optional |
-| 6   | Stop creating RSA ciphertexts, then stop decrypting them, then delete the RSA key pairs                                                                         |          |
+| #   | Phase                                                                                                                                                           | Status                                 |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 0   | Decide algorithm and format                                                                                                                                     | Done                                   |
+| 1   | KEM primitives and an algorithm-neutral API in core-js                                                                                                          | Done                                   |
+| 2   | Second key pair per user: server stores the PQ public key and encrypted private key. New users get one at signup, existing users on next unlock.                | core-js done; backend and clients next |
+| 3   | Senders use the recipient's PQ key when they have one, otherwise RSA. Block downgrade: once a user is seen with a PQ key, never fall back to RSA for them.      |                                        |
+| 4   | Whoever holds a key re-wraps the stored RSA ciphertexts to the PQ key (org keys, emergency access, reset keys, share keys). Server then deletes the RSA copies. |                                        |
+| 5   | Rotate org and share keys. This is the only fix for ciphertexts that were already stolen.                                                                       | Optional                               |
+| 6   | Stop creating RSA ciphertexts, then stop decrypting them, then delete the RSA key pairs                                                                         |                                        |
 
 ## What phase 1 added (core-js)
 
@@ -91,6 +91,59 @@ The server stores all of these ciphertexts. Anyone who copies them now could dec
 - wrapping on Web then unwrapping on Node works
 
 When the repo gets a test runner, the first tests should be the official vectors and the Wycheproof suites, from [C2SP/wycheproof](https://github.com/C2SP/wycheproof) `testvectors_v1/`.
+
+## What phase 2 added (core-js)
+
+- `CryptoService.ensureKeyPair(type, upload)` gives the user a key pair of `type` if their storage slot is empty:
+  - It makes the pair and calls `upload(publicKey, encPrivateKey)`. It stores the private key only if `upload` succeeds, so a device never holds a PQ key the server doesn't have.
+  - It encrypts with the user's symmetric key, never the master key. If the vault is locked it throws and uploads nothing.
+  - It does nothing if a key is already stored. Concurrent calls share one generation.
+  - Call it only after the server's keys are stored locally (unlock and sync). Otherwise it makes a second pair for a user who already has one.
+- `ProfileResponse`, `IdentityTokenResponse` and `KeysResponse` read `PqPrivateKey`. `KeysResponse` also reads `PqPublicKey`.
+- `SyncService.syncProfile` and `AuthService` login store `pqPrivateKey` in the `encPqPrivateKey` slot. A null value leaves the slot as it is.
+- `UpdateKeyRequest.pqPrivateKey`: key rotation must re-encrypt the PQ private key with the new key, the same as `privateKey`.
+- Not added: an `ApiService` upload endpoint, or PQ fields on `KeysRequest`. The clients call the backend themselves, so the upload goes in the `upload` callback.
+
+**How phase 2 was verified.** A temporary script, not in the repo, ran `ensureKeyPair` on the Node service. It checked:
+
+- a locked vault throws and uploads nothing
+- a refused upload stores nothing
+- two concurrent calls make and upload one pair
+- the uploaded private key is the stored one, and it is encrypted with the user's symmetric key
+- a second call does nothing
+- the public key derived from the stored private key matches the uploaded one
+- a PQ wrap and unwrap round trip works
+- the RSA pair is unchanged
+- `clearKeyPair` clears the PQ slot
+
+### Phase 2 outside core-js
+
+**Wire names (proposed, agree with the backend).** These follow the existing snake_case and camelCase fields:
+
+- sync profile: `pqPrivateKey`, next to `privateKey`
+- session/unlock response: `pq_private_key`, next to `private_key`
+- register and reset-password payloads: `pq_keys: { algorithm: "mlkem768-p384", public_key, encrypted_private_key }`, next to `keys`
+- upload for existing users: a new endpoint taking the same `pq_keys` body
+
+**Backend:**
+
+- Store the PQ public key, the encrypted private key and the algorithm per user.
+- Return them in sync profile and the session/unlock response.
+- Accept `pq_keys` at signup and on reset-password.
+- Add the upload endpoint. It must reject the upload (409) if the user already has a PQ key, so two devices can't overwrite each other's key.
+- Raise field limits: the public key is about 1.7 KB as base64, the encrypted private key about 270 bytes.
+- When the user's symmetric key is replaced, replace or clear the PQ pair too, the same as the RSA pair.
+
+**web-sh** (also used by desktop and the extension):
+
+- `services/core.js` `unlock`: after `setEncPrivateKey(data.private_key)`, call `setEncPrivateKey(data.pq_private_key, AsymmetricKeyType.MlKem768P384)`.
+- `utils/common/sync.js` `syncProfile`: pass `pqPrivateKey: profile?.pqPrivateKey`. It builds the object field by field, so a new field is dropped otherwise.
+- `utils/common/auth.js` `unlockToVault`: after `sync_data()` succeeds, call `ensureKeyPair(MlKem768P384, upload)` without blocking unlock. Catch and log failures, because the next unlock retries.
+- `services/user.js` `register` and `reset_password`: make the PQ pair with `makeAsymmetricKeyPair(MlKem768P384, encKey[0])` and send `pq_keys`.
+- Everywhere else that makes a new symmetric key and a new RSA pair (enterprise member setup, SSO set-password) must also make a PQ pair.
+- Don't call `ensureKeyPair` before the backend returns `pq_private_key`. Otherwise every unlock makes a pair and the upload fails.
+
+**locker-enterprise:** it has its own crypto copy. It must either keep the PQ key it receives, or switch to core-js. Admin flows in phase 2 don't use the PQ key yet.
 
 ## Work outside core-js
 

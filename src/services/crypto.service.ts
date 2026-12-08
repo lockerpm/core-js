@@ -478,6 +478,37 @@ export class CryptoService implements CryptoServiceAbstraction {
     return [new AsymmetricPublicKey(type, keyPair[0]), privateEnc]
   }
 
+  // Gives the user a key pair of `type` if they don't have one yet (post-quantum phase 2).
+  // Call it once the server's encrypted private keys are stored locally (after unlock and sync),
+  // otherwise it would make a second pair for a user who already has one.
+  // `upload` must send the pair to the server and throw if the server refuses it, for example
+  // because another device uploaded one first. The pair is stored only after the upload
+  // succeeds, so this device never holds a private key the server doesn't have.
+  // Returns true if a new pair was made and uploaded.
+  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+  // @ts-ignore
+  @sequentialize(args => 'ensureKeyPair' + args[0])
+  async ensureKeyPair(
+    type: AsymmetricKeyType,
+    upload: (publicKey: AsymmetricPublicKey, encPrivateKey: EncString) => Promise<void>
+  ): Promise<boolean> {
+    const storageKey = this.privateKeyStorageKey(type)
+    if ((await this.storageService.get<string>(storageKey)) != null) {
+      return false
+    }
+
+    // Pass the symmetric key explicitly: `encrypt` would otherwise fall back to the master key.
+    const encKey = await this.getEncKey()
+    if (encKey == null) {
+      throw new Error('Vault is locked.')
+    }
+
+    const [publicKey, privateEnc] = await this.makeAsymmetricKeyPair(type, encKey)
+    await upload(publicKey, privateEnc)
+    await this.setEncPrivateKey(privateEnc.encryptedString!, type)
+    return true
+  }
+
   async makePinKey(
     pin: string,
     salt: string,
