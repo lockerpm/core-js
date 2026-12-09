@@ -13,18 +13,23 @@ export class EncString {
   data?: string
   iv?: string
   mac?: string
+  // Only for public-key types that use a KEM (e.g. MlKem768P384_AesCbc256_HmacSha256_B64)
+  encapsulatedKey?: string
 
   constructor(
     encryptedStringOrType: string | EncryptionType,
     data?: string,
     iv?: string,
-    mac?: string
+    mac?: string,
+    encapsulatedKey?: string
   ) {
     if (data != null) {
       // data and header
       const encType = encryptedStringOrType as EncryptionType
 
-      if (iv != null) {
+      if (encapsulatedKey != null) {
+        this.encryptedString = encType + '.' + encapsulatedKey + '|' + iv + '|' + data
+      } else if (iv != null) {
         this.encryptedString = encType + '.' + iv + '|' + data
       } else {
         this.encryptedString = encType + '.' + data
@@ -39,6 +44,7 @@ export class EncString {
       this.data = data
       this.iv = iv
       this.mac = mac
+      this.encapsulatedKey = encapsulatedKey
 
       return
     }
@@ -67,33 +73,43 @@ export class EncString {
     }
 
     switch (this.encryptionType) {
-    case EncryptionType.AesCbc128_HmacSha256_B64:
-    case EncryptionType.AesCbc256_HmacSha256_B64:
-      if (encPieces.length !== 3) {
-        return
-      }
+      case EncryptionType.AesCbc128_HmacSha256_B64:
+      case EncryptionType.AesCbc256_HmacSha256_B64:
+        if (encPieces.length !== 3) {
+          return
+        }
 
-      this.iv = encPieces[0]
-      this.data = encPieces[1]
-      this.mac = encPieces[2]
-      break
-    case EncryptionType.AesCbc256_B64:
-      if (encPieces.length !== 2) {
-        return
-      }
+        this.iv = encPieces[0]
+        this.data = encPieces[1]
+        this.mac = encPieces[2]
+        break
+      case EncryptionType.AesCbc256_B64:
+        if (encPieces.length !== 2) {
+          return
+        }
 
-      this.iv = encPieces[0]
-      this.data = encPieces[1]
-      break
-    case EncryptionType.Rsa2048_OaepSha256_B64:
-    case EncryptionType.Rsa2048_OaepSha1_B64:
-      if (encPieces.length !== 1) {
-        return
-      }
+        this.iv = encPieces[0]
+        this.data = encPieces[1]
+        break
+      case EncryptionType.Rsa2048_OaepSha256_B64:
+      case EncryptionType.Rsa2048_OaepSha1_B64:
+        if (encPieces.length !== 1) {
+          return
+        }
 
-      this.data = encPieces[0]
-      break
-    default:
+        this.data = encPieces[0]
+        break
+      case EncryptionType.MlKem768P384_AesCbc256_HmacSha256_B64:
+        if (encPieces.length !== 4) {
+          return
+        }
+
+        this.encapsulatedKey = encPieces[0]
+        this.iv = encPieces[1]
+        this.data = encPieces[2]
+        this.mac = encPieces[3]
+        break
+      default:
     }
   }
 

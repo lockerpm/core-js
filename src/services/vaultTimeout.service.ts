@@ -103,26 +103,22 @@ export class VaultTimeoutService implements VaultTimeoutServiceAbstraction {
     }
   }
 
-  async lock(allowSoftLock = false): Promise<void> {
+  // Always clears keys and decrypted data from memory. With keepBiometricKey, the key in
+  // secure storage is kept so biometric unlock can still restore it.
+  async lock(keepBiometricKey = false): Promise<void> {
     const authed = await this.userService.isAuthenticated()
     if (!authed) {
       return
     }
 
     this.biometricLocked = true
-    if (allowSoftLock) {
-      const biometricLocked = await this.isBiometricLockSet()
-      if (biometricLocked && this.platformUtilsService.supportsSecureStorage()) {
-        this.messagingService.send('locked')
-        if (this.lockedCallback != null) {
-          await this.lockedCallback()
-        }
-        return
-      }
-    }
+    const keepStoredKey =
+      keepBiometricKey &&
+      (await this.isBiometricLockSet()) &&
+      this.platformUtilsService.supportsSecureStorage()
 
     await Promise.all([
-      this.cryptoService.clearKey(),
+      this.cryptoService.clearKey(keepStoredKey),
       this.cryptoService.clearOrgKeys(true),
       this.cryptoService.clearKeyPair(true),
       this.cryptoService.clearEncKey(true),

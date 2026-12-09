@@ -6,5 +6,6 @@ export class UpdateKeyRequest {
   folders: FolderWithIdRequest[] = []
   masterPasswordHash: string
   privateKey: string
+  pqPrivateKey: string // re-encrypted with the new key, like privateKey
   key: string
 }

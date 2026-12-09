@@ -199,11 +199,6 @@ export abstract class ApiService {
   postFileTypeSend: (request: SendRequest) => Promise<SendFileUploadDataResponse>
 
   postSendFile: (sendId: string, fileId: string, data: FormData) => Promise<any>
-  /**
-   * @deprecated Mar 25 2021: This method has been deprecated in favor of direct uploads.
-   * This method still exists for backward compatibility with old server versions.
-   */
-  postSendFileLegacy: (data: FormData) => Promise<SendResponse>
   putSend: (id: string, request: SendRequest) => Promise<SendResponse>
   putSendRemovePassword: (id: string) => Promise<SendResponse>
   deleteSend: (id: string) => Promise<any>
@@ -260,18 +255,6 @@ export abstract class ApiService {
   putRestoreManyCiphers: (
     request: CipherBulkRestoreRequest
   ) => Promise<ListResponse<CipherResponse>>
-
-  /**
-   * @deprecated Mar 25 2021: This method has been deprecated in favor of direct uploads.
-   * This method still exists for backward compatibility with old server versions.
-   */
-  postCipherAttachmentLegacy: (id: string, data: FormData) => Promise<CipherResponse>
-
-  /**
-   * @deprecated Mar 25 2021: This method has been deprecated in favor of direct uploads.
-   * This method still exists for backward compatibility with old server versions.
-   */
-  postCipherAttachmentAdminLegacy: (id: string, data: FormData) => Promise<CipherResponse>
 
   postCipherAttachment: (
     id: string,

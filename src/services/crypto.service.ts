@@ -1,8 +1,10 @@
 import * as bigInt from 'big-integer'
 
+import { AsymmetricKeyType } from '../../src/enums/asymmetricKeyType'
 import { EncryptionType } from '../../src/enums/encryptionType'
 import { KdfType } from '../../src/enums/kdfType'
 
+import { AsymmetricPublicKey } from '../../src/models/domain/asymmetricPublicKey'
 import { EncArrayBuffer } from '../../src/models/domain/encArrayBuffer'
 import { EncryptedObject } from '../../src/models/domain/encryptedObject'
 import { EncString } from '../../src/models/domain/encString'
@@ -23,9 +25,17 @@ import { ConstantsService } from '../../src/services/constants.service'
 const Keys = {
   key: 'key', // Master Key
   encOrgKeys: 'encOrgKeys',
-  encPrivateKey: 'encPrivateKey',
+  encPrivateKey: 'encPrivateKey', // RSA-2048
+  encPqPrivateKey: 'encPqPrivateKey', // ML-KEM-768 + P-384 (post-quantum hybrid)
   encKey: 'encKey', // Generated Symmetric Key
   keyHash: 'keyHash'
+}
+
+// Storage slot of each user private key, encrypted with the user's symmetric key. During the
+// post-quantum migration a user can hold both.
+const PrivateKeyStorageKeys: Record<AsymmetricKeyType, string> = {
+  [AsymmetricKeyType.Rsa2048]: Keys.encPrivateKey,
+  [AsymmetricKeyType.MlKem768P384]: Keys.encPqPrivateKey
 }
 
 export class CryptoService implements CryptoServiceAbstraction {
@@ -33,8 +43,8 @@ export class CryptoService implements CryptoServiceAbstraction {
   private encKey: SymmetricCryptoKey | null = null
   private legacyEtmKey: SymmetricCryptoKey | null = null
   private keyHash: string | null = null
-  private publicKey: ArrayBuffer | null = null
-  private privateKey: ArrayBuffer | null = null
+  private publicKeys = new Map<AsymmetricKeyType, ArrayBuffer>()
+  private privateKeys = new Map<AsymmetricKeyType, ArrayBuffer>()
   private orgKeys: Map<string, SymmetricCryptoKey> | null = null
 
   constructor(
@@ -69,13 +79,17 @@ export class CryptoService implements CryptoServiceAbstraction {
     this.encKey = null
   }
 
-  async setEncPrivateKey(encPrivateKey: string): Promise<void> {
+  async setEncPrivateKey(
+    encPrivateKey: string,
+    type: AsymmetricKeyType = AsymmetricKeyType.Rsa2048
+  ): Promise<void> {
     if (encPrivateKey == null) {
       return
     }
 
-    await this.storageService.save(Keys.encPrivateKey, encPrivateKey)
-    this.privateKey = null
+    await this.storageService.save(this.privateKeyStorageKey(type), encPrivateKey)
+    this.privateKeys.delete(type)
+    this.publicKeys.delete(type)
   }
 
   setOrgKeys(orgs: ProfileOrganizationResponse[]): Promise<void> {
@@ -166,35 +180,64 @@ export class CryptoService implements CryptoServiceAbstraction {
     return this.encKey
   }
 
-  async getPublicKey(): Promise<ArrayBuffer | null> {
-    if (this.publicKey != null) {
-      return this.publicKey
+  async getPublicKey(
+    type: AsymmetricKeyType = AsymmetricKeyType.Rsa2048
+  ): Promise<ArrayBuffer | null> {
+    const cached = this.publicKeys.get(type)
+    if (cached != null) {
+      return cached
     }
 
-    const privateKey = await this.getPrivateKey()
+    const privateKey = await this.getPrivateKey(type)
     if (privateKey == null) {
       return null
     }
 
-    this.publicKey = await this.cryptoFunctionService.rsaExtractPublicKey(privateKey)
-    return this.publicKey
+    let publicKey: ArrayBuffer
+    switch (type) {
+      case AsymmetricKeyType.Rsa2048:
+        publicKey = await this.cryptoFunctionService.rsaExtractPublicKey(privateKey)
+        break
+      case AsymmetricKeyType.MlKem768P384:
+        publicKey = await this.cryptoFunctionService.kemExtractPublicKey(
+          privateKey,
+          'mlkem768-p384'
+        )
+        break
+      default:
+        throw new Error('Unsupported key type.')
+    }
+    this.publicKeys.set(type, publicKey)
+    return publicKey
   }
 
-  async getPrivateKey(): Promise<ArrayBuffer | null> {
-    if (this.privateKey != null) {
-      return this.privateKey
+  async getPrivateKey(
+    type: AsymmetricKeyType = AsymmetricKeyType.Rsa2048
+  ): Promise<ArrayBuffer | null> {
+    const cached = this.privateKeys.get(type)
+    if (cached != null) {
+      return cached
     }
 
-    const encPrivateKey = await this.storageService.get<string>(Keys.encPrivateKey)
+    const encPrivateKey = await this.storageService.get<string>(this.privateKeyStorageKey(type))
     if (encPrivateKey == null) {
       return null
     }
 
-    this.privateKey = await this.decryptToBytes(new EncString(encPrivateKey))
-    return this.privateKey
+    const privateKey = await this.decryptToBytes(new EncString(encPrivateKey))
+    if (privateKey != null) {
+      this.privateKeys.set(type, privateKey)
+    }
+    return privateKey
   }
 
-  async getFingerprint(userId: string, publicKey?: ArrayBuffer | null): Promise<string[]> {
+  async getFingerprint(
+    userId: string,
+    publicKey?: ArrayBuffer | AsymmetricPublicKey | null
+  ): Promise<string[]> {
+    if (publicKey instanceof AsymmetricPublicKey) {
+      publicKey = publicKey.key
+    }
     if (publicKey == null) {
       publicKey = await this.getPublicKey()
     }
@@ -233,9 +276,16 @@ export class CryptoService implements CryptoServiceAbstraction {
         continue
       }
 
-      const decValue = await this.rsaDecrypt(encOrgKeys[orgId])
-      orgKeys.set(orgId, new SymmetricCryptoKey(decValue))
-      setKey = true
+      // One undecryptable org key must not cost the user every other org key
+      try {
+        const decValue = await this.decryptWithPrivateKey(encOrgKeys[orgId])
+        orgKeys.set(orgId, new SymmetricCryptoKey(decValue))
+        setKey = true
+      } catch (e) {
+        this.logService.error(
+          `Failed to decrypt org key for organization ${orgId}: ${(e as Error)?.message ?? e}`
+        )
+      }
     }
 
     if (setKey) {
@@ -267,8 +317,11 @@ export class CryptoService implements CryptoServiceAbstraction {
     return encKey != null
   }
 
-  clearKey(): Promise<any> {
+  clearKey(memoryOnly?: boolean): Promise<any> {
     this.key = this.legacyEtmKey = null
+    if (memoryOnly) {
+      return Promise.resolve()
+    }
     return this.secureStorageService.remove(Keys.key)
   }
 
@@ -286,12 +339,14 @@ export class CryptoService implements CryptoServiceAbstraction {
   }
 
   clearKeyPair(memoryOnly?: boolean): Promise<any> {
-    this.privateKey = null
-    this.publicKey = null
+    this.privateKeys.clear()
+    this.publicKeys.clear()
     if (memoryOnly) {
       return Promise.resolve()
     }
-    return this.storageService.remove(Keys.encPrivateKey)
+    return Promise.all(
+      Object.values(PrivateKeyStorageKeys).map(key => this.storageService.remove(key))
+    )
   }
 
   clearOrgKeys(memoryOnly?: boolean): Promise<any> {
@@ -403,11 +458,62 @@ export class CryptoService implements CryptoServiceAbstraction {
     return [encShareKey, new SymmetricCryptoKey(shareKey)]
   }
 
+  /** @deprecated RSA only. Use `makeAsymmetricKeyPair(type, key)`. */
   async makeKeyPair(key?: SymmetricCryptoKey): Promise<[string, EncString]> {
-    const keyPair = await this.cryptoFunctionService.rsaGenerateKeyPair(2048)
-    const publicB64 = Utils.fromBufferToB64(keyPair[0])
+    const [publicKey, privateEnc] = await this.makeAsymmetricKeyPair(AsymmetricKeyType.Rsa2048, key)
+    return [publicKey.keyB64, privateEnc]
+  }
+
+  // Makes a user key pair of the given type. The private key is encrypted with `key` (or the
+  // user's symmetric key); store it with `setEncPrivateKey(privateEnc.encryptedString, type)`.
+  async makeAsymmetricKeyPair(
+    type: AsymmetricKeyType,
+    key?: SymmetricCryptoKey
+  ): Promise<[AsymmetricPublicKey, EncString]> {
+    let keyPair: [ArrayBuffer, ArrayBuffer]
+    switch (type) {
+      case AsymmetricKeyType.Rsa2048:
+        keyPair = await this.cryptoFunctionService.rsaGenerateKeyPair(2048)
+        break
+      case AsymmetricKeyType.MlKem768P384:
+        keyPair = await this.cryptoFunctionService.kemGenerateKeyPair('mlkem768-p384')
+        break
+      default:
+        throw new Error('Unsupported key type.')
+    }
     const privateEnc = await this.encrypt(keyPair[1], key)
-    return [publicB64, privateEnc]
+    return [new AsymmetricPublicKey(type, keyPair[0]), privateEnc]
+  }
+
+  // Gives the user a key pair of `type` if they don't have one yet (post-quantum phase 2).
+  // Call it once the server's encrypted private keys are stored locally (after unlock and sync),
+  // otherwise it would make a second pair for a user who already has one.
+  // `upload` must send the pair to the server and throw if the server refuses it, for example
+  // because another device uploaded one first. The pair is stored only after the upload
+  // succeeds, so this device never holds a private key the server doesn't have.
+  // Returns true if a new pair was made and uploaded.
+  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+  // @ts-ignore
+  @sequentialize(args => 'ensureKeyPair' + args[0])
+  async ensureKeyPair(
+    type: AsymmetricKeyType,
+    upload: (publicKey: AsymmetricPublicKey, encPrivateKey: EncString) => Promise<void>
+  ): Promise<boolean> {
+    const storageKey = this.privateKeyStorageKey(type)
+    if ((await this.storageService.get<string>(storageKey)) != null) {
+      return false
+    }
+
+    // Pass the symmetric key explicitly: `encrypt` would otherwise fall back to the master key.
+    const encKey = await this.getEncKey()
+    if (encKey == null) {
+      throw new Error('Vault is locked.')
+    }
+
+    const [publicKey, privateEnc] = await this.makeAsymmetricKeyPair(type, encKey)
+    await upload(publicKey, privateEnc)
+    await this.setEncPrivateKey(privateEnc.encryptedString!, type)
+    return true
   }
 
   async makePinKey(
@@ -532,7 +638,7 @@ export class CryptoService implements CryptoServiceAbstraction {
       case EncryptionType.Rsa2048_OaepSha256_B64:
       case EncryptionType.Rsa2048_OaepSha1_B64:
       case EncryptionType.Rsa2048_OaepSha256_HmacSha256_B64: // HmacSha256 types are deprecated
-      case EncryptionType.Rsa2048_OaepSha1_HmacSha256_B64:
+      case EncryptionType.Rsa2048_OaepSha1_HmacSha256_B64: // decprecated
         break
       default:
         throw new Error('encType unavailable.')
@@ -564,6 +670,36 @@ export class CryptoService implements CryptoServiceAbstraction {
     }
 
     return this.cryptoFunctionService.rsaDecrypt(data as ArrayBuffer, privateKey, alg)
+  }
+
+  // Wraps `data` (usually a symmetric key) for the owner of `publicKey`, using whichever
+  // algorithm that key is for.
+  async encryptToPublicKey(data: ArrayBuffer, publicKey: AsymmetricPublicKey): Promise<EncString> {
+    if (data == null) {
+      throw new Error('No data to encrypt.')
+    }
+    if (publicKey == null) {
+      throw new Error('Public key unavailable.')
+    }
+
+    switch (publicKey.type) {
+      case AsymmetricKeyType.Rsa2048:
+        return this.rsaEncrypt(data, publicKey.key)
+      case AsymmetricKeyType.MlKem768P384:
+        return this.mlKemEncrypt(data, publicKey.key)
+      default:
+        throw new Error('Unsupported public key type.')
+    }
+  }
+
+  // Unwraps a value encrypted to the current user's public key. The algorithm is read from
+  // the encryption type, so RSA-wrapped and ML-KEM-wrapped values both work.
+  async decryptWithPrivateKey(encValue: string | EncString): Promise<ArrayBuffer> {
+    const encString = typeof encValue === 'string' ? new EncString(encValue) : encValue
+    if (encString.encryptionType === EncryptionType.MlKem768P384_AesCbc256_HmacSha256_B64) {
+      return this.mlKemDecrypt(encString)
+    }
+    return this.rsaDecrypt(encString.encryptedString!)
   }
 
   async decryptToBytes(
@@ -699,6 +835,76 @@ export class CryptoService implements CryptoServiceAbstraction {
   }
 
   // Helpers
+
+  private privateKeyStorageKey(type: AsymmetricKeyType): string {
+    const storageKey = PrivateKeyStorageKeys[type]
+    if (storageKey == null) {
+      throw new Error('Unsupported key type.')
+    }
+    return storageKey
+  }
+
+  private async mlKemEncrypt(data: ArrayBuffer, publicKey: ArrayBuffer): Promise<EncString> {
+    const [encapsulatedKey, sharedSecret] = await this.cryptoFunctionService.kemEncapsulate(
+      publicKey,
+      'mlkem768-p384'
+    )
+    const wrapKey = await this.makeKemWrapKey(sharedSecret)
+    const inner = await this.encrypt(data, wrapKey)
+    return new EncString(
+      EncryptionType.MlKem768P384_AesCbc256_HmacSha256_B64,
+      inner.data,
+      inner.iv,
+      inner.mac,
+      Utils.fromBufferToB64(encapsulatedKey)
+    )
+  }
+
+  private async mlKemDecrypt(encString: EncString): Promise<ArrayBuffer> {
+    if (
+      encString.encapsulatedKey == null ||
+      encString.iv == null ||
+      encString.data == null ||
+      encString.mac == null
+    ) {
+      throw new Error('encPieces unavailable.')
+    }
+
+    const privateKey = await this.getPrivateKey(AsymmetricKeyType.MlKem768P384)
+    if (privateKey == null) {
+      throw new Error('No post-quantum private key.')
+    }
+
+    const sharedSecret = await this.cryptoFunctionService.kemDecapsulate(
+      Utils.fromB64ToArray(encString.encapsulatedKey).buffer as ArrayBuffer,
+      privateKey,
+      'mlkem768-p384'
+    )
+    const wrapKey = await this.makeKemWrapKey(sharedSecret)
+    const inner = new EncString(
+      EncryptionType.AesCbc256_HmacSha256_B64,
+      encString.data,
+      encString.iv,
+      encString.mac
+    )
+    const decValue = await this.decryptToBytes(inner, wrapKey)
+    if (decValue == null) {
+      throw new Error('Unable to decrypt with post-quantum private key.')
+    }
+    return decValue
+  }
+
+  // KEM shared secret -> 64-byte AES-256-CBC + HMAC-SHA256 key.
+  private async makeKemWrapKey(sharedSecret: ArrayBuffer): Promise<SymmetricCryptoKey> {
+    const key = await this.cryptoFunctionService.hkdf(
+      sharedSecret,
+      'locker-kem-key-wrap',
+      'mlkem768-p384-aes256cbc-hmacsha256-v1',
+      64,
+      'sha256'
+    )
+    return new SymmetricCryptoKey(key, EncryptionType.AesCbc256_HmacSha256_B64)
+  }
 
   private async shouldStoreKey() {
     const vaultTimeout = await this.storageService.get<number>(ConstantsService.vaultTimeoutKey)
@@ -877,39 +1083,6 @@ export class CryptoService implements CryptoServiceAbstraction {
       throw new Error('Invalid key size.')
     }
     return [new SymmetricCryptoKey(encKey), encKeyEnc]
-  }
-
-  async decryptData(otp: any, qr: any) {
-    const kdf = KdfType.PBKDF2_SHA256
-    const kdfIterations = 600000
-    const keyStr = `${otp}${otp}${otp}`.slice(0, 16)
-    const keyBuff = Utils.fromUtf8ToArray(keyStr).buffer
-
-    // parse qr
-    const iv = Utils.fromB64ToArray(qr.split('.')[0]).buffer
-    const encryptB64 = Utils.fromB64ToArray(qr.split('.')[1]).buffer
-
-    const dataBuffer = await this.cryptoFunctionService.aesDecrypt(
-      encryptB64 as ArrayBuffer,
-      iv as ArrayBuffer,
-      keyBuff as ArrayBuffer
-    )
-    const data = Utils.fromBufferToUtf8(dataBuffer)
-
-    const [keyHash, keyB64, encType] = data.split('.')
-
-    const key = new SymmetricCryptoKey(
-      Utils.fromB64ToArray(keyB64).buffer as ArrayBuffer,
-      parseInt(encType)
-    )
-    // Online session login
-
-    return {
-      key,
-      keyHash,
-      kdf,
-      kdfIterations
-    }
   }
 
   async generateMemberKey (publicKey: string, org: any) {
