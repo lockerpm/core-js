@@ -694,12 +694,30 @@ export class CryptoService implements CryptoServiceAbstraction {
 
   // Unwraps a value encrypted to the current user's public key. The algorithm is read from
   // the encryption type, so RSA-wrapped and ML-KEM-wrapped values both work.
-  async decryptWithPrivateKey(encValue: string | EncString): Promise<ArrayBuffer> {
+  // Pass `privateKeys` to use another user's keys instead (emergency access view). Then the
+  // key for the value's algorithm is required: it never falls back to the current user's.
+  async decryptWithPrivateKey(
+    encValue: string | EncString,
+    privateKeys?: Partial<Record<AsymmetricKeyType, ArrayBuffer | null>>
+  ): Promise<ArrayBuffer> {
     const encString = typeof encValue === 'string' ? new EncString(encValue) : encValue
-    if (encString.encryptionType === EncryptionType.MlKem768P384_AesCbc256_HmacSha256_B64) {
-      return this.mlKemDecrypt(encString)
+    const type =
+      encString.encryptionType === EncryptionType.MlKem768P384_AesCbc256_HmacSha256_B64
+        ? AsymmetricKeyType.MlKem768P384
+        : AsymmetricKeyType.Rsa2048
+
+    let privateKey: ArrayBuffer | null = null
+    if (privateKeys != null) {
+      privateKey = privateKeys[type] ?? null
+      if (privateKey == null) {
+        throw new Error('No private key given for this encryption type.')
+      }
     }
-    return this.rsaDecrypt(encString.encryptedString!)
+
+    if (type === AsymmetricKeyType.MlKem768P384) {
+      return this.mlKemDecrypt(encString, privateKey)
+    }
+    return this.rsaDecrypt(encString.encryptedString!, privateKey)
   }
 
   async decryptToBytes(
@@ -860,7 +878,10 @@ export class CryptoService implements CryptoServiceAbstraction {
     )
   }
 
-  private async mlKemDecrypt(encString: EncString): Promise<ArrayBuffer> {
+  private async mlKemDecrypt(
+    encString: EncString,
+    privateKey?: ArrayBuffer | null
+  ): Promise<ArrayBuffer> {
     if (
       encString.encapsulatedKey == null ||
       encString.iv == null ||
@@ -870,7 +891,9 @@ export class CryptoService implements CryptoServiceAbstraction {
       throw new Error('encPieces unavailable.')
     }
 
-    const privateKey = await this.getPrivateKey(AsymmetricKeyType.MlKem768P384)
+    if (privateKey == null) {
+      privateKey = await this.getPrivateKey(AsymmetricKeyType.MlKem768P384)
+    }
     if (privateKey == null) {
       throw new Error('No post-quantum private key.')
     }
