@@ -92,7 +92,10 @@ export abstract class CryptoService {
     data: ArrayBuffer,
     publicKey: AsymmetricPublicKey
   ) => Promise<EncString>
-  abstract decryptWithPrivateKey: (encValue: string | EncString) => Promise<ArrayBuffer>
+  abstract decryptWithPrivateKey: (
+    encValue: string | EncString,
+    privateKeys?: Partial<Record<AsymmetricKeyType, ArrayBuffer | null>>
+  ) => Promise<ArrayBuffer>
   abstract decryptToBytes: (
     encString: EncString,
     key?: SymmetricCryptoKey
