@@ -1,4 +1,4 @@
-import { AsymmetricPublicKey } from '../models/domain/asymmetricPublicKey'
+import { AsymmetricPublicKey, RecipientPublicKeys } from '../models/domain/asymmetricPublicKey'
 import { EncArrayBuffer } from '../models/domain/encArrayBuffer'
 import { EncString } from '../models/domain/encString'
 import { SymmetricCryptoKey } from '../models/domain/symmetricCryptoKey'
@@ -92,6 +92,11 @@ export abstract class CryptoService {
     data: ArrayBuffer,
     publicKey: AsymmetricPublicKey
   ) => Promise<EncString>
+  abstract getRecipientPublicKey: (keys: RecipientPublicKeys) => AsymmetricPublicKey | null
+  abstract encryptToRecipient: (
+    data: ArrayBuffer,
+    keys: RecipientPublicKeys
+  ) => Promise<EncString | null>
   abstract decryptWithPrivateKey: (
     encValue: string | EncString,
     privateKeys?: Partial<Record<AsymmetricKeyType, ArrayBuffer | null>>

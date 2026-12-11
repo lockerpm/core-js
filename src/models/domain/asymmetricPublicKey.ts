@@ -21,3 +21,11 @@ export class AsymmetricPublicKey {
     return Utils.fromBufferToB64(this.key)
   }
 }
+
+/**
+ * Another user's public keys as the server returns them (base64)
+ */
+export interface RecipientPublicKeys {
+  publicKey?: string | null
+  pqPublicKey?: string | null
+}

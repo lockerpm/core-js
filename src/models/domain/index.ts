@@ -1,4 +1,5 @@
 export { AsymmetricPublicKey } from './asymmetricPublicKey'
+export type { RecipientPublicKeys } from './asymmetricPublicKey'
 export { Attachment } from './attachment'
 export { AuthResult } from './authResult'
 export { Card } from './card'

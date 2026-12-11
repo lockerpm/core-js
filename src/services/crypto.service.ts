@@ -4,7 +4,10 @@ import { AsymmetricKeyType } from '../../src/enums/asymmetricKeyType'
 import { EncryptionType } from '../../src/enums/encryptionType'
 import { KdfType } from '../../src/enums/kdfType'
 
-import { AsymmetricPublicKey } from '../../src/models/domain/asymmetricPublicKey'
+import {
+  AsymmetricPublicKey,
+  RecipientPublicKeys
+} from '../../src/models/domain/asymmetricPublicKey'
 import { EncArrayBuffer } from '../../src/models/domain/encArrayBuffer'
 import { EncryptedObject } from '../../src/models/domain/encryptedObject'
 import { EncString } from '../../src/models/domain/encString'
@@ -451,11 +454,21 @@ export class CryptoService implements CryptoServiceAbstraction {
     return new SymmetricCryptoKey(decKey!)
   }
 
+  // Makes a key for a new share, wrapped to the current user's own public key
   async makeShareKey(): Promise<[EncString, SymmetricCryptoKey]> {
     const shareKey = await this.cryptoFunctionService.randomBytes(64)
-    const publicKey = await this.getPublicKey()
-    const encShareKey = await this.rsaEncrypt(shareKey, publicKey!)
+    const encShareKey = await this.encryptToPublicKey(shareKey, await this.getOwnPublicKey())
     return [encShareKey, new SymmetricCryptoKey(shareKey)]
+  }
+
+  private async getOwnPublicKey(): Promise<AsymmetricPublicKey> {
+    for (const type of [AsymmetricKeyType.MlKem768P384, AsymmetricKeyType.Rsa2048]) {
+      const publicKey = await this.getPublicKey(type)
+      if (publicKey != null) {
+        return new AsymmetricPublicKey(type, publicKey)
+      }
+    }
+    throw new Error('Public key unavailable.')
   }
 
   /** @deprecated RSA only. Use `makeAsymmetricKeyPair(type, key)`. */
@@ -690,6 +703,26 @@ export class CryptoService implements CryptoServiceAbstraction {
       default:
         throw new Error('Unsupported public key type.')
     }
+  }
+
+  // Picks the key to wrap a key for another user. Returns null if they have no key pair yet
+  getRecipientPublicKey(keys: RecipientPublicKeys): AsymmetricPublicKey | null {
+    if (keys?.pqPublicKey) {
+      return AsymmetricPublicKey.fromB64(AsymmetricKeyType.MlKem768P384, keys.pqPublicKey)
+    }
+    if (keys?.publicKey) {
+      return AsymmetricPublicKey.fromB64(AsymmetricKeyType.Rsa2048, keys.publicKey)
+    }
+    return null
+  }
+
+  // `getRecipientPublicKey`, then `encryptToPublicKey`. Returns null when the recipient has no key pair yet.
+  async encryptToRecipient(
+    data: ArrayBuffer,
+    keys: RecipientPublicKeys
+  ): Promise<EncString | null> {
+    const publicKey = this.getRecipientPublicKey(keys)
+    return publicKey == null ? null : this.encryptToPublicKey(data, publicKey)
   }
 
   // Unwraps a value encrypted to the current user's public key. The algorithm is read from
