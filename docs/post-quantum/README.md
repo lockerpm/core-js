@@ -18,15 +18,15 @@ More about why pick these algorithms and Bitwarden references are in [decisions.
 
 ## Phases
 
-| #   | Phase                                                                                                                                                           | Status                                 |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 0   | Decide algorithm and format                                                                                                                                     | Done                                   |
-| 1   | KEM primitives and an algorithm-neutral API in core-js                                                                                                          | Done                                   |
-| 2   | Second key pair per user: server stores the PQ public key and encrypted private key. New users get one at signup, existing users on next unlock.                | core-js done; backend and clients next |
-| 3   | Senders use the recipient's PQ key when they have one, otherwise RSA. Block downgrade: once a user is seen with a PQ key, never fall back to RSA for them.      |                                        |
-| 4   | Whoever holds a key re-wraps the stored RSA ciphertexts to the PQ key (org keys, emergency access, reset keys, share keys). Server then deletes the RSA copies. |                                        |
-| 5   | Rotate org and share keys. This is the only fix for ciphertexts that were already stolen.                                                                       | Optional                               |
-| 6   | Stop creating RSA ciphertexts, then stop decrypting them, then delete the RSA key pairs                                                                         |                                        |
+| #   | Phase                                                                                                                                                           | Status                                  |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| 0   | Decide algorithm and format                                                                                                                                     | Done                                    |
+| 1   | KEM primitives and an algorithm-neutral API in core-js                                                                                                          | Done                                    |
+| 2   | Second key pair per user: server stores the PQ public key and encrypted private key. New users get one at signup, existing users on next unlock.                | Done on staging (core-js, web, backend) |
+| 3   | Senders use the recipient's PQ key when they have one, otherwise RSA.                                                                                           | Done on staging (core-js, web, backend) |
+| 4   | Whoever holds a key re-wraps the stored RSA ciphertexts to the PQ key (org keys, emergency access, reset keys, share keys). Server then deletes the RSA copies. |                                         |
+| 5   | Rotate org and share keys. This is the only fix for ciphertexts that were already stolen.                                                                       | Optional                                |
+| 6   | Stop creating RSA ciphertexts, then stop decrypting them, then delete the RSA key pairs                                                                         |                                         |
 
 ## Testing on prod
 
@@ -51,5 +51,5 @@ There is no feature flag yet, so phase 2 is tested on prod with `kdf_version == 
   - store the PQ public key and encrypted private key
   - add a "has PQ key" signal to public-key lookups
   - endpoints for uploading re-wrapped keys
-  - raise field size limits (public key about 1.7 KB as base64, wrapped key about 1.7 KB)
+  - raise field size limits (public key about 1.7 KB as base64, wrapped key about 1.7 KB).
 - **Mobile apps and CLI:** must follow [format.md](format.md) exactly and pass the official vector. Test that values wrapped on one platform unwrap on the others.
