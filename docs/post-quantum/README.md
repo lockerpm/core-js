@@ -18,15 +18,15 @@ More about why pick these algorithms and Bitwarden references are in [decisions.
 
 ## Phases
 
-| #   | Phase                                                                                                                                                           | Status                                  |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| 0   | Decide algorithm and format                                                                                                                                     | Done                                    |
-| 1   | KEM primitives and an algorithm-neutral API in core-js                                                                                                          | Done                                    |
-| 2   | Second key pair per user: server stores the PQ public key and encrypted private key. New users get one at signup, existing users on next unlock.                | Done on staging (core-js, web, backend) |
-| 3   | Senders use the recipient's PQ key when they have one, otherwise RSA.                                                                                           | Done on staging (core-js, web, backend) |
-| 4   | Owners move shares that still have RSA copies to PQ by rotating the share key in place; grantors re-wrap emergency access keys. Old RSA copies are overwritten. See [Phase 4](#phase-4-move-shares-and-emergency-access-to-pq). | Planned                                 |
-| 5   | Rotate the user's own symmetric key: the only fix for an emergency access key that was already stolen. Share keys are already rotated in phase 4.              | Optional                                |
-| 6   | Stop creating RSA ciphertexts, then stop decrypting them, then delete the RSA key pairs                                                                         |                                         |
+| #   | Phase                                                                                                                                                                                                                           | Status                                  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| 0   | Decide algorithm and format                                                                                                                                                                                                     | Done                                    |
+| 1   | KEM primitives and an algorithm-neutral API in core-js                                                                                                                                                                          | Done                                    |
+| 2   | Second key pair per user: server stores the PQ public key and encrypted private key. New users get one at signup, existing users on next unlock.                                                                                | Done on staging (core-js, web, backend) |
+| 3   | Senders use the recipient's PQ key when they have one, otherwise RSA.                                                                                                                                                           | Done on staging (core-js, web, backend) |
+| 4   | Owners move shares that still have RSA copies to PQ by rotating the share key in place; grantors re-wrap emergency access keys. Old RSA copies are overwritten. See [Phase 4](#phase-4-move-shares-and-emergency-access-to-pq). | Done on staging (core-js, web, backend) |
+| 5   | Rotate the user's own symmetric key: the only fix for an emergency access key that was already stolen. Share keys are already rotated in phase 4.                                                                               | Optional                                |
+| 6   | Stop creating RSA ciphertexts, then stop decrypting them, then delete the RSA key pairs                                                                                                                                         |                                         |
 
 ## Testing on prod
 
@@ -69,13 +69,13 @@ The dialog says, in one line, what "share now" costs: a share is only as strong 
 
 One shared dialog, used everywhere someone is added to a share. "Share now" uses the existing `encryptToRecipient` RSA fallback, so no new crypto:
 
-| Where (`src/web-sh`) | Today | Phase 4 |
-| --- | --- | --- |
-| New share: `Footer.jsx` (`share`, `sharing_multiple`, folder) | each copy PQ if its holder has a PQ key, otherwise RSA | dialog |
-| Add a member: `ShareMembers.jsx` `addMember` | RSA fallback | dialog |
-| Confirm a pending member: `ShareMembers.jsx` `handleConfirmMember` | RSA fallback | dialog |
-| Add a group: `ShareMembers.jsx` `addGroup` | RSA fallback per group member | dialog for the group members without a PQ key |
-| New group member: `Notifications.jsx` `shareKeyToNewMember` | RSA fallback | dialog; see [Someone joins a group later](#someone-joins-a-group-later) |
+| Where (`src/web-sh`)                                               | Today                                                  | Phase 4                                                                 |
+| ------------------------------------------------------------------ | ------------------------------------------------------ | ----------------------------------------------------------------------- |
+| New share: `Footer.jsx` (`share`, `sharing_multiple`, folder)      | each copy PQ if its holder has a PQ key, otherwise RSA | dialog                                                                  |
+| Add a member: `ShareMembers.jsx` `addMember`                       | RSA fallback                                           | dialog                                                                  |
+| Confirm a pending member: `ShareMembers.jsx` `handleConfirmMember` | RSA fallback                                           | dialog                                                                  |
+| Add a group: `ShareMembers.jsx` `addGroup`                         | RSA fallback per group member                          | dialog for the group members without a PQ key                           |
+| New group member: `Notifications.jsx` `shareKeyToNewMember`        | RSA fallback                                           | dialog; see [Someone joins a group later](#someone-joins-a-group-later) |
 
 ### Someone joins a group later
 
@@ -99,6 +99,7 @@ The same goes for **Add a group** with "don't share": the left-out group members
 - **Readiness.** Every member who holds a key now must have a PQ key: `pq_public_key` from `/sharing/public_key`, or from the group members list. Members with no key yet (unregistered, or accepted but not confirmed) don't block.
 - **One item.** If every member is ready, the owner confirms and the share key is rotated. Otherwise the members without a PQ key are listed, and the owner either cancels or removes them. A group can only be removed as a whole.
 - **Several items.** The owner selects some or all and picks what to do with items that have unready members:
+
   - stop (change nothing)
   - only items whose members are all ready (default)
   - all items, removing members without a PQ key
