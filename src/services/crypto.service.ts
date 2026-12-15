@@ -461,6 +461,39 @@ export class CryptoService implements CryptoServiceAbstraction {
     return [encShareKey, new SymmetricCryptoKey(shareKey)]
   }
 
+  // A new key for an existing share, replacing every copy in place.
+  // The owner's copy and every member's copy are wrapped with ML-KEM only: the server rejects
+  // any other type, and a single RSA copy would leave the share as weak as before.
+  // Throws if the owner or any recipient has no post-quantum public key.
+  async makeRotatedShareKey<T>(
+    recipients: { id: T; pqPublicKey: string | null | undefined }[]
+  ): Promise<{
+    encShareKey: EncString
+    shareKey: SymmetricCryptoKey
+    memberKeys: { id: T; key: EncString }[]
+  }> {
+    const ownPqPublicKey = await this.getPublicKey(AsymmetricKeyType.MlKem768P384)
+    if (ownPqPublicKey == null) {
+      throw new Error('Post-quantum public key unavailable.')
+    }
+    const missing = recipients.filter(r => !r.pqPublicKey)
+    if (missing.length > 0) {
+      throw new Error('A recipient has no post-quantum public key.')
+    }
+
+    const shareKey = await this.cryptoFunctionService.randomBytes(64)
+    const encShareKey = await this.mlKemEncrypt(shareKey, ownPqPublicKey)
+    const memberKeys = []
+    for (const recipient of recipients) {
+      const publicKey = AsymmetricPublicKey.fromB64(
+        AsymmetricKeyType.MlKem768P384,
+        recipient.pqPublicKey as string
+      )
+      memberKeys.push({ id: recipient.id, key: await this.encryptToPublicKey(shareKey, publicKey) })
+    }
+    return { encShareKey, shareKey: new SymmetricCryptoKey(shareKey), memberKeys }
+  }
+
   private async getOwnPublicKey(): Promise<AsymmetricPublicKey> {
     for (const type of [AsymmetricKeyType.MlKem768P384, AsymmetricKeyType.Rsa2048]) {
       const publicKey = await this.getPublicKey(type)

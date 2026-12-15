@@ -53,6 +53,13 @@ export abstract class CryptoService {
     protectedKeyCs?: EncString
   ) => Promise<SymmetricCryptoKey>
   abstract makeShareKey: () => Promise<[EncString, SymmetricCryptoKey]>
+  abstract makeRotatedShareKey: <T>(
+    recipients: { id: T; pqPublicKey: string | null | undefined }[]
+  ) => Promise<{
+    encShareKey: EncString
+    shareKey: SymmetricCryptoKey
+    memberKeys: { id: T; key: EncString }[]
+  }>
   /** @deprecated RSA only. Use `makeAsymmetricKeyPair(type, key)`. */
   abstract makeKeyPair: (key?: SymmetricCryptoKey) => Promise<[string, EncString]>
   abstract makeAsymmetricKeyPair: (
