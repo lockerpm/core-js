@@ -49,6 +49,8 @@ export class CryptoService implements CryptoServiceAbstraction {
   private publicKeys = new Map<AsymmetricKeyType, ArrayBuffer>()
   private privateKeys = new Map<AsymmetricKeyType, ArrayBuffer>()
   private orgKeys: Map<string, SymmetricCryptoKey> | null = null
+  // Keyed by key object: entries go away with the keys they belong to.
+  private shareKeyIds = new WeakMap<SymmetricCryptoKey, string>()
 
   constructor(
     private storageService: StorageService,
@@ -471,6 +473,7 @@ export class CryptoService implements CryptoServiceAbstraction {
     encShareKey: EncString
     shareKey: SymmetricCryptoKey
     memberKeys: { id: T; key: EncString }[]
+    keyId: string
   }> {
     const ownPqPublicKey = await this.getPublicKey(AsymmetricKeyType.MlKem768P384)
     if (ownPqPublicKey == null) {
@@ -491,7 +494,13 @@ export class CryptoService implements CryptoServiceAbstraction {
       )
       memberKeys.push({ id: recipient.id, key: await this.encryptToPublicKey(shareKey, publicKey) })
     }
-    return { encShareKey, shareKey: new SymmetricCryptoKey(shareKey), memberKeys }
+    const newShareKey = new SymmetricCryptoKey(shareKey)
+    return {
+      encShareKey,
+      shareKey: newShareKey,
+      memberKeys,
+      keyId: await this.getShareKeyId(newShareKey)
+    }
   }
 
   private async getOwnPublicKey(): Promise<AsymmetricPublicKey> {
@@ -981,6 +990,21 @@ export class CryptoService implements CryptoServiceAbstraction {
       throw new Error('Unable to decrypt with post-quantum private key.')
     }
     return decValue
+  }
+
+  // Identifies a share key without revealing it. Sent as `key_id` with writes to a share, so the
+  // server can reject a write made with a key the share was rotated away from.
+  // See docs/post-quantum/format.md#share-key-id
+  async getShareKeyId(key: SymmetricCryptoKey): Promise<string> {
+    const cached = this.shareKeyIds.get(key)
+    if (cached != null) {
+      return cached
+    }
+    const id = Utils.fromBufferToB64(
+      await this.cryptoFunctionService.hkdf(key.key, 'locker-share-key-id', 'v1', 16, 'sha256')
+    )
+    this.shareKeyIds.set(key, id)
+    return id
   }
 
   // KEM shared secret -> 64-byte AES-256-CBC + HMAC-SHA256 key.

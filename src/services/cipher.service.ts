@@ -180,6 +180,7 @@ export class CipherService implements CipherServiceAbstraction {
         throw new Error('Cannot encrypt cipher for organization. No key.')
       }
     }
+    cipher.keyId = await this.getShareKeyId(cipher.organizationId, key)
     await Promise.all([
       this.encryptObjProperty(
         model,
@@ -203,6 +204,19 @@ export class CipherService implements CipherServiceAbstraction {
     ])
 
     return cipher
+  }
+
+  // The ID of the key a shared cipher is encrypted with, for the server's stale key check.
+  // None for the user's own key: a cipher leaving a share is encrypted with it.
+  private async getShareKeyId(organizationId: string, key: SymmetricCryptoKey): Promise<string> {
+    if (organizationId == null || key == null) {
+      return null
+    }
+    const userKey = await this.cryptoService.getEncKey()
+    if (userKey != null && userKey.keyB64 === key.keyB64) {
+      return null
+    }
+    return this.cryptoService.getShareKeyId(key)
   }
 
   async encryptAttachments(
