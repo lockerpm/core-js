@@ -72,7 +72,20 @@ Standard base64 with padding. A wrapped 64-byte key comes to about 1.7 KB.
 
 Encapsulation is randomized, so test it with a round trip instead.
 
+## Share key ID
+
+Sent as `key_id` with every write to a share, so the server can reject a write made with a key the share was rotated away from ([README.md](README.md#stale-share-keys)).
+
+```
+keyId = b64( HKDF-SHA256(ikm = share key (64 bytes), salt = "locker-share-key-id", info = "v1", length = 16) )
+```
+
+Salt and info are UTF-8. Standard base64 with padding, 24 characters. It is one-way and reveals nothing about the key. core-js: `CryptoService.getShareKeyId`.
+
+Test value: for the 64-byte key `00 01 02 … 3f`, `keyId` is `WXTGxJIStBUPByucTiCclQ==`.
+
 ## Compatibility rules
 
 - RSA types 3–6 still decrypt. Strings with no type header are treated as type 3 (RSA-OAEP-SHA256), as before.
 - Never change the meaning of type 7. A new algorithm or a newer draft label gets a new `EncryptionType` and a new HKDF `info` string.
+- Never change the key ID derivation. A new one gets a new `info` string.

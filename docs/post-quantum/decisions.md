@@ -5,12 +5,12 @@
 | KEM          | `id-MLKEM768-ECDH-P384-SHA3-256` from [draft-ietf-lamps-pq-composite-kem-24](https://datatracker.ietf.org/doc/draft-ietf-lamps-pq-composite-kem/) | Every part is FIPS-approved: ML-KEM (FIPS 203), ECDH P-384 (SP 800-56A), SHA3-256 combiner (SP 800-56C). A hybrid stays safe if either half is broken. |
 | Wrap cipher  | HKDF-SHA256 → existing AES-256-CBC + HMAC-SHA256                                                                                                  | No new symmetric primitive on any platform. All FIPS-approved.                                                                                         |
 | JS libraries | `@noble/post-quantum` (ML-KEM), `@noble/curves` (P-384), `@noble/hashes` (SHA3), pure JS for both Node and Web                                    | WebCrypto has no reliable ML-KEM support yet                                                                                                           |
-| Rollout      | RSA and ML-KEM side by side, RSA removed at the end                                                                                               | No flag day across clients                                                                                                                             |
-| Prod test gate | `kdf_version == 2` gates key pair creation only; 2 is reserved, real KDF versions continue from 3. Decided 2026-12-08.                          | No feature flag yet. Every account is at 1, and the backend can set 2 per account. Every client check on `kdf_version` (`>= 1` / `< 1`) treats 2 like 1, so nothing else changes for testers. Rules in [README.md](README.md#testing-on-prod). |
+| Rollout      | RSA and ML-KEM side by side, for good. Rotating the user's vault key and removing RSA were dropped.                                                  | No flag day across clients. Users without a PQ key keep working.                                                                                       |
+| Prod test gate | `kdf_version >= 2` gates key pair creation and the migration UI. Decided 2026-12-08 as `== 2`, changed to `>= 2` on 2026-12-17.                          | No feature flag yet. Every account is at 1, and the backend can set 2 per account. Every client check on `kdf_version` (`>= 1` / `< 1`) treats 2 like 1, so nothing else changes for testers. Rules in [README.md](README.md#test-gate-kdf_version--2). |
 
 **Rejected:** X-Wing (X25519 + ML-KEM-768). It was the first choice, then dropped on 2026-12-08 because it is not FIPS-approved. It never shipped.
 
-**Bitwarden reference (PM-48050 / PM-48054, open PRs as of 2026-12-08).**
+**Bitwarden reference (PM-48050 / PM-48054, as of 2026-12-08).**
 
 - [sdk-internal#1893](https://github.com/bitwarden/sdk-internal/pull/1893) implements the same composite combiner, from draft-23. It declares MLKEM768-P384, MLKEM1024-P384 and MLKEM1024-P521.
   - The serialization, label, combiner and DER private key without `publicKey` all match ours.
