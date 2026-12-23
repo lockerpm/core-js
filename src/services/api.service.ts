@@ -493,15 +493,6 @@ export class ApiService implements ApiServiceAbstraction {
     return this.send('POST', '/sends/' + sendId + '/file/' + fileId, data, true, false)
   }
 
-  /**
-   * @deprecated Mar 25 2021: This method has been deprecated in favor of direct uploads.
-   * This method still exists for backward compatibility with old server versions.
-   */
-  async postSendFileLegacy(data: FormData): Promise<SendResponse> {
-    const r = await this.send('POST', '/sends/file', data, true, true)
-    return new SendResponse(r)
-  }
-
   async putSend(id: string, request: SendRequest): Promise<SendResponse> {
     const r = await this.send('PUT', '/sends/' + id, request, true, true)
     return new SendResponse(r)
@@ -684,24 +675,6 @@ export class ApiService implements ApiServiceAbstraction {
   ): Promise<AttachmentUploadDataResponse> {
     const r = await this.send('POST', '/ciphers/' + id + '/attachment/v2', request, true, true)
     return new AttachmentUploadDataResponse(r)
-  }
-
-  /**
-   * @deprecated Mar 25 2021: This method has been deprecated in favor of direct uploads.
-   * This method still exists for backward compatibility with old server versions.
-   */
-  async postCipherAttachmentLegacy(id: string, data: FormData): Promise<CipherResponse> {
-    const r = await this.send('POST', '/ciphers/' + id + '/attachment', data, true, true)
-    return new CipherResponse(r)
-  }
-
-  /**
-   * @deprecated Mar 25 2021: This method has been deprecated in favor of direct uploads.
-   * This method still exists for backward compatibility with old server versions.
-   */
-  async postCipherAttachmentAdminLegacy(id: string, data: FormData): Promise<CipherResponse> {
-    const r = await this.send('POST', '/ciphers/' + id + '/attachment-admin', data, true, true)
-    return new CipherResponse(r)
   }
 
   deleteCipherAttachment(id: string, attachmentId: string): Promise<any> {

@@ -6,6 +6,7 @@ import { argon2idAsync } from '@noble/hashes/argon2.js'
 import { CryptoFunctionService } from '../abstractions/cryptoFunction.service'
 import { PlatformUtilsService } from '../abstractions/platformUtils.service'
 
+import { KemAlgorithm, KemUtils } from '../misc/kem'
 import { Utils } from '../misc/utils'
 
 import { DecryptParameters } from '../models/domain/decryptParameters'
@@ -14,17 +15,11 @@ import { SymmetricCryptoKey } from '../models/domain/symmetricCryptoKey'
 export class WebCryptoFunctionService implements CryptoFunctionService {
   private crypto: Crypto | null
   private subtle: SubtleCrypto | null
-  private isIE: boolean
-  private isOldSafari: boolean
 
   constructor(private win: Window, private platformUtilsService: PlatformUtilsService) {
     this.crypto = typeof win.crypto !== 'undefined' ? win.crypto : null
     this.subtle =
       !!this.crypto && typeof win.crypto.subtle !== 'undefined' ? win.crypto.subtle : null
-    this.isIE = platformUtilsService.isIE()
-    const ua = win.navigator.userAgent
-    this.isOldSafari =
-      platformUtilsService.isSafari() && (ua.includes(' Version/10.') || ua.includes(' Version/9.'))
   }
 
   async pbkdf2(
@@ -33,20 +28,6 @@ export class WebCryptoFunctionService implements CryptoFunctionService {
     algorithm: 'sha256' | 'sha512',
     iterations: number
   ): Promise<ArrayBuffer> {
-    if (this.isIE || this.isOldSafari) {
-      const forgeLen = algorithm === 'sha256' ? 32 : 64
-      const passwordBytes = this.toByteString(password)
-      const saltBytes = this.toByteString(salt)
-      const derivedKeyBytes = forge.pkcs5.pbkdf2(
-        passwordBytes,
-        saltBytes,
-        iterations,
-        forgeLen,
-        algorithm
-      )
-      return Utils.fromByteStringToArray(derivedKeyBytes).buffer as ArrayBuffer
-    }
-
     const wcLen = algorithm === 'sha256' ? 256 : 512
     const passwordBuf = this.toBuf(password)
     const saltBuf = this.toBuf(salt)
@@ -150,8 +131,8 @@ export class WebCryptoFunctionService implements CryptoFunctionService {
     value: string | ArrayBuffer,
     algorithm: 'sha1' | 'sha256' | 'sha512' | 'md5'
   ): Promise<ArrayBuffer> {
-    if ((this.isIE && algorithm === 'sha1') || algorithm === 'md5') {
-      const md = algorithm === 'md5' ? forge.md.md5.create() : forge.md.sha1.create()
+    if (algorithm === 'md5') {
+      const md = forge.md.md5.create()
       const valueBytes = this.toByteString(value)
       md.update(valueBytes, 'raw')
       return Utils.fromByteStringToArray(md.digest().data).buffer as ArrayBuffer
@@ -166,15 +147,6 @@ export class WebCryptoFunctionService implements CryptoFunctionService {
     key: ArrayBuffer,
     algorithm: 'sha1' | 'sha256' | 'sha512'
   ): Promise<ArrayBuffer> {
-    if (this.isIE && algorithm === 'sha512') {
-      const hmac = forge.hmac.create()
-      const keyBytes = this.toByteString(key)
-      const valueBytes = this.toByteString(value)
-      hmac.start(algorithm, keyBytes)
-      hmac.update(valueBytes)
-      return Utils.fromByteStringToArray(hmac.digest().data).buffer as ArrayBuffer
-    }
-
     const signingAlgorithm = {
       name: 'HMAC',
       hash: { name: this.toWebCryptoAlgorithm(algorithm) }
@@ -379,6 +351,34 @@ export class WebCryptoFunctionService implements CryptoFunctionService {
     const publicKey = await this.subtle!.exportKey('spki', keyPair.publicKey)
     const privateKey = await this.subtle!.exportKey('pkcs8', keyPair.privateKey)
     return [publicKey, privateKey]
+  }
+
+  async kemGenerateKeyPair(algorithm: KemAlgorithm): Promise<[ArrayBuffer, ArrayBuffer]> {
+    const seed = await this.randomBytes(KemUtils.keyGenRandomnessLength(algorithm))
+    return KemUtils.generateKeyPair(algorithm, seed)
+  }
+
+  async kemExtractPublicKey(
+    privateKey: ArrayBuffer,
+    algorithm: KemAlgorithm
+  ): Promise<ArrayBuffer> {
+    return KemUtils.extractPublicKey(algorithm, privateKey)
+  }
+
+  async kemEncapsulate(
+    publicKey: ArrayBuffer,
+    algorithm: KemAlgorithm
+  ): Promise<[ArrayBuffer, ArrayBuffer]> {
+    const randomness = await this.randomBytes(KemUtils.encapsulationRandomnessLength(algorithm))
+    return KemUtils.encapsulate(algorithm, publicKey, randomness)
+  }
+
+  async kemDecapsulate(
+    encapsulatedKey: ArrayBuffer,
+    privateKey: ArrayBuffer,
+    algorithm: KemAlgorithm
+  ): Promise<ArrayBuffer> {
+    return KemUtils.decapsulate(algorithm, encapsulatedKey, privateKey)
   }
 
   randomBytes(length: number): Promise<ArrayBuffer> {
