@@ -1,11 +1,9 @@
 import { Fido2CredentialView } from '../../models/view/fido2CredentialView'
+import { getAlgorithmForCredential } from './algorithms'
 import { Utils } from './common'
-import { p1363ToDer } from './ecdsa-utils'
 import { Fido2Utils } from './fido2-utils'
 
 // ------------------- TYPES -------------------
-
-const KeyUsages: KeyUsage[] = ['sign']
 
 interface AuthDataParams {
   rpId: string
@@ -13,7 +11,8 @@ interface AuthDataParams {
   userPresence: boolean
   userVerification: boolean
   counter: number
-  keyPair?: CryptoKeyPair
+  /** COSE_Key of a new credential. When set, attestedCredentialData is added. */
+  coseKey?: Uint8Array
 }
 
 interface Flags {
@@ -28,7 +27,7 @@ interface Flags {
 interface SignatureParams {
   authData: Uint8Array
   clientDataHash: BufferSource
-  privateKey: CryptoKey
+  credential: Fido2CredentialView
 }
 
 // AAGUID: 90da3615-8c79-4d33-814a-686c9045d7ae - dummy, replace later
@@ -37,33 +36,6 @@ export const AAGUID = new Uint8Array([
 ])
 
 // ------------------- FUNCTIONS -------------------
-
-export async function createKeyPair() {
-  return await crypto.subtle.generateKey(
-    {
-      name: 'ECDSA',
-      namedCurve: 'P-256'
-    },
-    true,
-    KeyUsages
-  )
-}
-
-export async function getPrivateKeyFromFido2Credential(
-  fido2Credential: Fido2CredentialView
-): Promise<CryptoKey> {
-  const keyBuffer = Fido2Utils.stringToBuffer(fido2Credential.keyValue!)!
-  return await crypto.subtle.importKey(
-    'pkcs8',
-    keyBuffer,
-    {
-      name: fido2Credential.keyAlgorithm,
-      namedCurve: fido2Credential.keyCurve
-    } as EcKeyImportParams,
-    true,
-    KeyUsages
-  )
-}
 
 export async function generateAuthData(params: AuthDataParams) {
   const authData: Array<number> = []
@@ -75,7 +47,7 @@ export async function generateAuthData(params: AuthDataParams) {
 
   const flags = authDataFlags({
     extensionData: false,
-    attestationData: params.keyPair != undefined,
+    attestationData: params.coseKey != undefined,
     backupEligibility: true,
     backupState: true, // Credentials are always synced
     userVerification: params.userVerification,
@@ -92,7 +64,7 @@ export async function generateAuthData(params: AuthDataParams) {
     counter & 0x000000ff
   )
 
-  if (params.keyPair) {
+  if (params.coseKey) {
     // attestedCredentialData
     const attestedCredentialData: Array<number> = []
 
@@ -104,20 +76,8 @@ export async function generateAuthData(params: AuthDataParams) {
     attestedCredentialData.push(...credentialIdLength)
     attestedCredentialData.push(...rawId)
 
-    const publicKeyJwk = await crypto.subtle.exportKey('jwk', params.keyPair.publicKey)
-    // COSE format of the EC256 key
-    const keyX = Utils.fromUrlB64ToArray(publicKeyJwk.x!)!
-    const keyY = Utils.fromUrlB64ToArray(publicKeyJwk.y!)!
-
-    // Can't get `cbor-redux` to encode in CTAP2 canonical CBOR. So we do it manually:
-    const coseBytes = new Uint8Array(77)
-    coseBytes.set([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20], 0)
-    coseBytes.set(keyX, 10)
-    coseBytes.set([0x22, 0x58, 0x20], 10 + 32)
-    coseBytes.set(keyY, 10 + 32 + 3)
-
-    // credential public key - convert to array from CBOR encoded COSE key
-    attestedCredentialData.push(...coseBytes)
+    // credential public key, CBOR encoded COSE key
+    attestedCredentialData.push(...params.coseKey)
 
     authData.push(...attestedCredentialData)
   }
@@ -130,20 +90,8 @@ export async function generateSignature(params: SignatureParams) {
     ...params.authData,
     ...Fido2Utils.bufferSourceToUint8Array(params.clientDataHash)
   ])
-  const p1363_signature = new Uint8Array(
-    await crypto.subtle.sign(
-      {
-        name: 'ECDSA',
-        hash: { name: 'SHA-256' }
-      },
-      params.privateKey,
-      sigBase
-    )
-  )
-
-  const asn1Der_signature = p1363ToDer(p1363_signature)
-
-  return asn1Der_signature
+  const algorithm = getAlgorithmForCredential(params.credential)
+  return await algorithm.sign(params.credential.keyValue!, sigBase)
 }
 
 // ------------------- SUPPORTING FUNCTIONS -------------------

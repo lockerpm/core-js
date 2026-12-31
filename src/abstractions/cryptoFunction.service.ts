@@ -1,3 +1,5 @@
+import { KemAlgorithm } from '../misc/kem'
+
 import { DecryptParameters } from '../models/domain/decryptParameters'
 import { SymmetricCryptoKey } from '../models/domain/symmetricCryptoKey'
 
@@ -74,5 +76,21 @@ export abstract class CryptoFunctionService {
   ) => Promise<ArrayBuffer>
   abstract rsaExtractPublicKey: (privateKey: ArrayBuffer) => Promise<ArrayBuffer>
   abstract rsaGenerateKeyPair: (length: 1024 | 2048 | 4096) => Promise<[ArrayBuffer, ArrayBuffer]>
+  /** Returns `[publicKey, privateKey]`. */
+  abstract kemGenerateKeyPair: (algorithm: KemAlgorithm) => Promise<[ArrayBuffer, ArrayBuffer]>
+  abstract kemExtractPublicKey: (
+    privateKey: ArrayBuffer,
+    algorithm: KemAlgorithm
+  ) => Promise<ArrayBuffer>
+  /** Returns `[encapsulatedKey, sharedSecret]`. */
+  abstract kemEncapsulate: (
+    publicKey: ArrayBuffer,
+    algorithm: KemAlgorithm
+  ) => Promise<[ArrayBuffer, ArrayBuffer]>
+  abstract kemDecapsulate: (
+    encapsulatedKey: ArrayBuffer,
+    privateKey: ArrayBuffer,
+    algorithm: KemAlgorithm
+  ) => Promise<ArrayBuffer>
   abstract randomBytes: (length: number) => Promise<ArrayBuffer>
 }

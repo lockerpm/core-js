@@ -7,7 +7,6 @@ import { Attachment } from '../../src/models/domain/attachment'
 import { Card } from '../../src/models/domain/card'
 import { Cipher } from '../models/domain/cipher'
 import Domain from '../../src/models/domain/domainBase'
-import { EncArrayBuffer } from '../../src/models/domain/encArrayBuffer'
 import { EncString } from '../../src/models/domain/encString'
 import { Field } from '../../src/models/domain/field'
 import { Identity } from '../../src/models/domain/identity'
@@ -159,6 +158,7 @@ export class CipherService implements CipherServiceAbstraction {
         throw new Error('Cannot encrypt cipher for organization. No key.')
       }
     }
+    cipher.keyId = await this.getShareKeyId(cipher.organizationId, key)
     await Promise.all([
       this.encryptObjProperty(
         model,
@@ -182,6 +182,19 @@ export class CipherService implements CipherServiceAbstraction {
     ])
 
     return cipher
+  }
+
+  // The ID of the key a shared cipher is encrypted with, for the server's stale key check.
+  // None for the user's own key: a cipher leaving a share is encrypted with it.
+  private async getShareKeyId(organizationId: string, key: SymmetricCryptoKey): Promise<string> {
+    if (organizationId == null || key == null) {
+      return null
+    }
+    const userKey = await this.cryptoService.getEncKey()
+    if (userKey != null && userKey.keyB64 === key.keyB64) {
+      return null
+    }
+    return this.cryptoService.getShareKeyId(key)
   }
 
   async encryptAttachments(
@@ -627,7 +640,14 @@ export class CipherService implements CipherServiceAbstraction {
     await this.upsert(data)
   }
 
-  async shareWithServer (cipher: CipherView, organizationId: string, collectionIds: string[]): Promise<any> {
+  async shareWithServer(
+    cipher: CipherView,
+    organizationId: string,
+    collectionIds: string[]
+  ): Promise<any> {
+    if ((await this.cryptoService.getOrgKey(organizationId)) == null) {
+      throw new Error('Cannot share with organization. No key.')
+    }
     const attachmentPromises: Promise<any>[] = []
     if (cipher.attachments != null) {
       cipher.attachments.forEach(attachment => {
@@ -648,7 +668,14 @@ export class CipherService implements CipherServiceAbstraction {
     await this.upsert(data)
   }
 
-  async shareManyWithServer (ciphers: CipherView[], organizationId: string, collectionIds: string[]): Promise<any> {
+  async shareManyWithServer(
+    ciphers: CipherView[],
+    organizationId: string,
+    collectionIds: string[]
+  ): Promise<any> {
+    if ((await this.cryptoService.getOrgKey(organizationId)) == null) {
+      throw new Error('Cannot share with organization. No key.')
+    }
     const promises: Promise<any>[] = []
     const encCiphers: Cipher[] = []
     for (const cipher of ciphers) {
@@ -687,6 +714,9 @@ export class CipherService implements CipherServiceAbstraction {
   async saveAttachmentRawWithServer (cipher: Cipher, filename: string,
     data: ArrayBuffer, admin = false): Promise<Cipher> {
     const key = await this.cryptoService.getOrgKey(cipher.organizationId)
+    if (key == null && cipher.organizationId != null) {
+      throw new Error('Cannot encrypt attachment for organization. No key.')
+    }
     const encFileName = await this.cryptoService.encrypt(filename, key)
 
     const dataEncKey = await this.cryptoService.makeEncKey(key)
@@ -705,9 +735,7 @@ export class CipherService implements CipherServiceAbstraction {
       response = admin ? uploadDataResponse.cipherMiniResponse : uploadDataResponse.cipherResponse
       await this.fileUploadService.uploadCipherAttachment(admin, uploadDataResponse, filename, encData)
     } catch (e) {
-      if (e instanceof ErrorResponse && (e as ErrorResponse).statusCode === 404 || (e as ErrorResponse).statusCode === 405) {
-        response = await this.legacyServerAttachmentFileUpload(admin, cipher.id, encFileName, encData, dataEncKey[1])
-      } else if (e instanceof ErrorResponse) {
+      if (e instanceof ErrorResponse) {
         throw new TypeError((e as ErrorResponse).getSingleMessage())
       } else {
         throw e
@@ -722,50 +750,7 @@ export class CipherService implements CipherServiceAbstraction {
     return new Cipher(cData)
   }
 
-  /**
-     * @deprecated Mar 25 2021: This method has been deprecated in favor of direct uploads.
-     * This method still exists for backward compatibility with old server versions.
-     */
-  async legacyServerAttachmentFileUpload (admin: boolean, cipherId: string, encFileName: EncString,
-    encData: EncArrayBuffer, key: EncString) {
-    const fd = new FormData()
-    try {
-      const blob = new Blob([encData.buffer], {
-        type: 'application/octet-stream'
-      })
-      fd.append('key', key.encryptedString)
-      fd.append('data', blob, encFileName.encryptedString)
-    } catch (e) {
-      if (Utils.isNode && !Utils.isBrowser) {
-        fd.append('key', key.encryptedString)
-        fd.append(
-          'data',
-          Buffer.from(encData.buffer) as any,
-          {
-            filepath: encFileName.encryptedString,
-            contentType: 'application/octet-stream'
-          } as any
-        )
-      } else {
-        throw e
-      }
-    }
-
-    let response: CipherResponse
-    try {
-      if (admin) {
-        response = await this.apiService.postCipherAttachmentAdminLegacy(cipherId, fd)
-      } else {
-        response = await this.apiService.postCipherAttachmentLegacy(cipherId, fd)
-      }
-    } catch (e) {
-      throw new Error((e as ErrorResponse).getSingleMessage())
-    }
-
-    return response
-  }
-
-  async saveCollectionsWithServer (cipher: Cipher): Promise<any> {
+  async saveCollectionsWithServer(cipher: Cipher): Promise<any> {
     const request = new CipherCollectionsRequest(cipher.collectionIds)
     await this.apiService.putCipherCollections(cipher.id, request)
     const userId = await this.userService.getUserId()
@@ -1057,8 +1042,16 @@ export class CipherService implements CipherServiceAbstraction {
 
   // Helpers
 
-  private async shareAttachmentWithServer (attachmentView: AttachmentView, cipherId: string,
-    organizationId: string): Promise<any> {
+  private async shareAttachmentWithServer(
+    attachmentView: AttachmentView,
+    cipherId: string,
+    organizationId: string
+  ): Promise<any> {
+    const key = await this.cryptoService.getOrgKey(organizationId)
+    if (key == null) {
+      throw new Error('Cannot share attachment with organization. No key.')
+    }
+
     const attachmentResponse = await this.apiService.nativeFetch(
       new Request(attachmentView.url, { cache: 'no-store' }))
     if (attachmentResponse.status !== 200) {
@@ -1067,7 +1060,6 @@ export class CipherService implements CipherServiceAbstraction {
 
     const buf = await attachmentResponse.arrayBuffer()
     const decBuf = await this.cryptoService.decryptFromBytes(buf, null)
-    const key = await this.cryptoService.getOrgKey(organizationId)
     const encFileName = await this.cryptoService.encrypt(attachmentView.fileName, key)
 
     const dataEncKey = await this.cryptoService.makeEncKey(key)
